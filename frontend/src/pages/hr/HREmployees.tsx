@@ -541,7 +541,9 @@ export default function HREmployees() {
     if (!editFormData.last_name.trim()) { toast.error('Last name is required'); return; }
     if (!editFormData.email.trim()) { toast.error('Email is required'); return; }
     if (!editFormData.phone.trim()) { toast.error('Phone is required'); return; }
-    if (!editFormData.designation.trim()) { toast.error('Designation is required'); return; }
+    // Agents have no designation
+    const isAgent = editingEmployee.role === 'agent';
+    if (!isAgent && !editFormData.designation.trim()) { toast.error('Designation is required'); return; }
     if (!editFormData.joining_date) { toast.error('Joining date is required'); return; }
     if (editFormData.role === 'employee' && !editFormData.manager) { toast.error('Manager is required for employees'); return; }
     if (editFormData.role === 'team_lead' && !editFormData.team) { toast.error('Team must be assigned for team leads'); return; }
@@ -558,7 +560,7 @@ export default function HREmployees() {
         email: editFormData.email.trim() || undefined,
         phone: editFormData.phone.trim(),
         address: editFormData.address.trim() || '',
-        designation: editFormData.designation.trim() || undefined,
+        designation: isAgent ? undefined : editFormData.designation.trim() || undefined,
         joining_date: editFormData.joining_date || undefined,
         company: editFormData.company,
         managerId: editFormData.role === 'employee' && editFormData.manager
@@ -1599,7 +1601,8 @@ export default function HREmployees() {
               />
             </div>
 
-            {/* Designation */}
+            {/* Designation (agents have none) */}
+            {editingEmployee?.role !== 'agent' && (
             <div className="grid gap-2">
               <Label htmlFor="edit_designation">Designation <span className="text-red-500">*</span></Label>
               <Input
@@ -1610,6 +1613,7 @@ export default function HREmployees() {
                 disabled={isUpdating}
               />
             </div>
+            )}
 
             {/* Joining Date */}
             <div className="grid gap-2">
@@ -2085,10 +2089,12 @@ export default function HREmployees() {
                   <p className="text-sm font-medium">{viewingEmployee.phone || 'Not provided'}</p>
                 </div>
 
+                {viewingEmployee.role !== 'agent' && (
                 <div className="space-y-1">
                   <Label className="text-xs text-muted-foreground">Designation</Label>
                   <p className="text-sm font-medium">{viewingEmployee.designation || 'Not specified'}</p>
                 </div>
+                )}
 
                 <div className="space-y-1">
                   <Label className="text-xs text-muted-foreground">Joining Date</Label>

@@ -466,6 +466,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         fetchPromises.push(fetchAnnouncements());
         fetchPromises.push(fetchLeaves());
       } 
+      // Agents only have announcements (their data lives in the agent panel)
+      else if (user.role === 'agent') {
+        fetchPromises.push(fetchAnnouncements());
+      }
       // All other roles (admin, manager, employee) have access to all modules
       else {
         fetchPromises.push(fetchProjects());
@@ -490,7 +494,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   // Re-fetch leads when page/search/status/user changes
   useEffect(() => {
-    if (user && user.role !== 'hr') {
+    if (user && user.role !== 'hr' && user.role !== 'agent') {
       fetchLeads();
     }
   }, [leadsPage, debouncedLeadsSearch, leadsStatus, leadsUser]);

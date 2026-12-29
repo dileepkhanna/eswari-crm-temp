@@ -11,7 +11,7 @@ import { Link } from 'react-router-dom';
 
 import { logger } from '@/lib/logger';
 interface AnnouncementBannerProps {
-  userRole: 'admin' | 'manager' | 'employee' | 'hr';
+  userRole: 'admin' | 'manager' | 'employee' | 'hr' | 'agent';
   maxDisplay?: number; // Maximum number of announcements to display
 }
 
@@ -130,6 +130,7 @@ export default function AnnouncementBanner({ userRole, maxDisplay = 3 }: Announc
       case 'admin': return '/admin/announcements';
       case 'manager': return '/manager/announcements';
       case 'hr': return '/hr/announcements';
+      case 'agent': return '/agent/announcements';
       default: return '/staff/announcements';
     }
   };

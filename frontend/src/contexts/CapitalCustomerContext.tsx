@@ -1,10 +1,19 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContextDjango';
 import { apiClient } from '@/lib/api';
 import { capitalCustomerService, capitalTaskService, capitalServiceService, capitalLoanService, CapitalCustomer, CapitalTask, CapitalService, CapitalLoan } from '@/services/capital.service';import { toast } from 'sonner';
 import { logger } from '@/lib/logger';
 
 interface Employee { id: string; name: string; role: string; }
+
+/** Search + filters for a list, keyed by API param name. */
+type ListQuery = Record<string, string | number | boolean | undefined | null>;
+
+const PAGE_SIZE = 100;
+
+/** Drop empty values so they are not sent as filters. */
+const cleanQuery = (q: ListQuery) =>
+  Object.fromEntries(Object.entries(q).filter(([, v]) => v !== '' && v !== undefined && v !== null));
 
 interface CapitalContextType {
   customers: CapitalCustomer[];
@@ -31,11 +40,11 @@ interface CapitalContextType {
   loadServicesPage: (page: number) => Promise<void>;
   loadLoansPage: (page: number) => Promise<void>;
   loadCustomersPage: (page: number) => Promise<void>;
-  filterServices: (filters: any) => Promise<void>;
+  filterServices: (filters: ListQuery) => Promise<void>;
   searchServices: (searchTerm: string) => Promise<void>;
-  filterLoans: (filters: any) => Promise<void>;
+  filterLoans: (filters: ListQuery) => Promise<void>;
   searchLoans: (searchTerm: string) => Promise<void>;
-  filterCustomers: (filters: any) => Promise<void>;
+  filterCustomers: (filters: ListQuery) => Promise<void>;
   searchCustomers: (searchTerm: string) => Promise<void>;
   // customers
   addCustomer: (data: Partial<CapitalCustomer>) => Promise<void>;
@@ -98,13 +107,6 @@ export function CapitalProvider({ children }: { children: React.ReactNode }) {
   const [customersTotalPages, setCustomersTotalPages] = useState(1);
   const [customersTotalCount, setCustomersTotalCount] = useState(0);
   
-  // Filter and search state
-  const [servicesFilters, setServicesFilters] = useState<any>({});
-  const [servicesSearch, setServicesSearch] = useState('');
-  const [loansFilters, setLoansFilters] = useState<any>({});
-  const [loansSearch, setLoansSearch] = useState('');
-  const [customersFilters, setCustomersFilters] = useState<any>({});
-  const [customersSearch, setCustomersSearch] = useState('');
 
   const fetchEmployees = async () => {
     if (!user) return;
@@ -148,102 +150,68 @@ export function CapitalProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const fetchCustomers = async () => {
+  // ── Paged lists (calls, loans, services) ───────────────────────────────
+  // Each list keeps one query: search plus every filter, keyed by API param name. Fetch, page,
+  // filter and search all send that whole query, so any filter a page sets reaches the server.
+  // The query lives in a ref, so it is never read stale, and only the latest request's
+  // response is shown (an older, slower one is ignored).
+  const runListQuery = async <T,>(opts: {
+    label: string;
+    list: (params: any) => Promise<any>;
+    page: number;
+    query: ListQuery;
+    requestRef: React.MutableRefObject<number>;
+    setItems: (rows: T[]) => void;
+    setPage: (n: number) => void;
+    setTotalCount: (n: number) => void;
+    setTotalPages: (n: number) => void;
+    setLoading: (v: boolean) => void;
+    cacheKey?: string;
+  }) => {
     if (!user) return;
-    setLoadingCustomers(true);
+    const requestId = ++opts.requestRef.current;
+    opts.setLoading(true);
     try {
-      // Build query params with filters and search
-      const params: any = { page: 1, page_size: 100 };
-      
-      if (customersSearch) params.search = customersSearch;
-      if (customersFilters.call_status) params.call_status = customersFilters.call_status;
-      if (customersFilters.interest) params.interest = customersFilters.interest;
-      if (customersFilters.assigned_to) params.assigned_to = customersFilters.assigned_to;
-      if (customersFilters.is_converted !== undefined) params.is_converted = customersFilters.is_converted;
-      
-      const res = await capitalCustomerService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setCustomers(data);
-      setCustomersPage(1);
-      setCustomersTotalCount(res.count || data.length);
-      setCustomersTotalPages(Math.ceil((res.count || data.length) / 100));
-      
-      // Cache first page
-      localStorage.setItem('capital_customers', JSON.stringify(data));
-    } catch (e) { logger.error('Capital: fetchCustomers', e); }
-    finally { setLoadingCustomers(false); }
-  };
-  
-  const loadCustomersPage = async (page: number) => {
-    if (!user) return;
-    setLoadingCustomers(true);
-    try {
-      const params: any = { page, page_size: 100 };
-      
-      if (customersSearch) params.search = customersSearch;
-      if (customersFilters.call_status) params.call_status = customersFilters.call_status;
-      if (customersFilters.interest) params.interest = customersFilters.interest;
-      if (customersFilters.assigned_to) params.assigned_to = customersFilters.assigned_to;
-      if (customersFilters.is_converted !== undefined) params.is_converted = customersFilters.is_converted;
-      
-      const res = await capitalCustomerService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setCustomers(data);
-      setCustomersPage(page);
-      setCustomersTotalCount(res.count || data.length);
-      setCustomersTotalPages(Math.ceil((res.count || data.length) / 100));
-    } catch (e) { logger.error('Capital: loadCustomersPage', e); }
-    finally { setLoadingCustomers(false); }
-  };
-  
-  const filterCustomers = async (filters: any) => {
-    setCustomersFilters(filters);
-    setCustomersPage(1);
-    if (!user) return;
-    setLoadingCustomers(true);
-    try {
-      const params: any = { page: 1, page_size: 100 };
-      
-      if (customersSearch) params.search = customersSearch;
-      if (filters.call_status) params.call_status = filters.call_status;
-      if (filters.interest) params.interest = filters.interest;
-      if (filters.assigned_to) params.assigned_to = filters.assigned_to;
-      if (filters.is_converted !== undefined) params.is_converted = filters.is_converted;
-      
-      const res = await capitalCustomerService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setCustomers(data);
-      setCustomersPage(1);
-      setCustomersTotalCount(res.count || data.length);
-      setCustomersTotalPages(Math.ceil((res.count || data.length) / 100));
-    } catch (e) { logger.error('Capital: filterCustomers', e); }
-    finally { setLoadingCustomers(false); }
-  };
-  
-  const searchCustomers = async (searchTerm: string) => {
-    setCustomersSearch(searchTerm);
-    setCustomersPage(1);
-    if (!user) return;
-    setLoadingCustomers(true);
-    try {
-      const params: any = { page: 1, page_size: 100 };
-      
-      if (searchTerm) params.search = searchTerm;
-      if (customersFilters.call_status) params.call_status = customersFilters.call_status;
-      if (customersFilters.interest) params.interest = customersFilters.interest;
-      if (customersFilters.assigned_to) params.assigned_to = customersFilters.assigned_to;
-      if (customersFilters.is_converted !== undefined) params.is_converted = customersFilters.is_converted;
-      
-      const res = await capitalCustomerService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setCustomers(data);
-      setCustomersPage(1);
-      setCustomersTotalCount(res.count || data.length);
-      setCustomersTotalPages(Math.ceil((res.count || data.length) / 100));
-    } catch (e) { logger.error('Capital: searchCustomers', e); }
-    finally { setLoadingCustomers(false); }
+      const query = cleanQuery(opts.query);
+      const res = await opts.list({ page: opts.page, page_size: PAGE_SIZE, ...query }) as any;
+      if (requestId !== opts.requestRef.current) return;
+      const rows: T[] = Array.isArray(res) ? res : res.results || [];
+      const count = Array.isArray(res) ? rows.length : res.count ?? rows.length;
+      opts.setItems(rows);
+      opts.setPage(opts.page);
+      opts.setTotalCount(count);
+      opts.setTotalPages(Math.max(1, Math.ceil(count / PAGE_SIZE)));
+      // Cache only the unfiltered first page (it is shown instantly on the next visit)
+      if (opts.cacheKey && opts.page === 1 && Object.keys(query).length === 0) {
+        localStorage.setItem(opts.cacheKey, JSON.stringify(rows));
+      }
+    } catch (e) {
+      if (requestId === opts.requestRef.current) logger.error(`Capital: ${opts.label}`, e);
+    } finally {
+      if (requestId === opts.requestRef.current) opts.setLoading(false);
+    }
   };
 
+  // Calls
+  const customersQuery = useRef<ListQuery>({});
+  const customersRequest = useRef(0);
+  const queryCustomers = (page: number) => runListQuery<CapitalCustomer>({
+    label: 'customers', list: capitalCustomerService.list, page, query: customersQuery.current,
+    requestRef: customersRequest, setItems: setCustomers, setPage: setCustomersPage,
+    setTotalCount: setCustomersTotalCount, setTotalPages: setCustomersTotalPages,
+    setLoading: setLoadingCustomers, cacheKey: 'capital_customers',
+  });
+  const fetchCustomers = () => queryCustomers(1);
+  const loadCustomersPage = (page: number) => queryCustomers(page);
+  /** Replace the filters (search is kept unless `filters` has its own `search`). */
+  const filterCustomers = (filters: ListQuery) => {
+    customersQuery.current = { search: customersQuery.current.search, ...filters };
+    return queryCustomers(1);
+  };
+  const searchCustomers = (searchTerm: string) => {
+    customersQuery.current = { ...customersQuery.current, search: searchTerm };
+    return queryCustomers(1);
+  };
   const fetchTasks = async () => {
     if (!user) return;
     setLoadingTasks(true);
@@ -257,215 +225,45 @@ export function CapitalProvider({ children }: { children: React.ReactNode }) {
     finally { setLoadingTasks(false); }
   };
 
-  const fetchServices = async () => {
-    if (!user) return;
-    setLoadingServices(true);
-    try {
-      // Build query params with filters and search
-      const params: any = { page: 1, page_size: 100 };
-      
-      // Add search if exists
-      if (servicesSearch) {
-        params.search = servicesSearch;
-      }
-      
-      // Add filters if exist
-      if (servicesFilters.status) {
-        params.status = servicesFilters.status;
-      }
-      if (servicesFilters.service_type) {
-        params.service_type = servicesFilters.service_type;
-      }
-      if (servicesFilters.assigned_to) {
-        params.assigned_to = servicesFilters.assigned_to;
-      }
-      
-      const res = await capitalServiceService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setServices(data);
-      setServicesPage(1);
-      setServicesTotalCount(res.count || data.length);
-      setServicesTotalPages(Math.ceil((res.count || data.length) / 100));
-      
-      // Cache first page
-      localStorage.setItem('capital_services', JSON.stringify(data));
-      localStorage.setItem('capital_services_count', res.count?.toString() || '0');
-    } catch (e) { logger.error('Capital: fetchServices', e); }
-    finally { setLoadingServices(false); }
+  // Services
+  const servicesQuery = useRef<ListQuery>({});
+  const servicesRequest = useRef(0);
+  const queryServices = (page: number) => runListQuery<CapitalService>({
+    label: 'services', list: capitalServiceService.list, page, query: servicesQuery.current,
+    requestRef: servicesRequest, setItems: setServices, setPage: setServicesPage,
+    setTotalCount: setServicesTotalCount, setTotalPages: setServicesTotalPages,
+    setLoading: setLoadingServices, cacheKey: 'capital_services',
+  });
+  const fetchServices = () => queryServices(1);
+  const loadServicesPage = (page: number) => queryServices(page);
+  const filterServices = (filters: ListQuery) => {
+    servicesQuery.current = { search: servicesQuery.current.search, ...filters };
+    return queryServices(1);
   };
-  
-  const loadServicesPage = async (page: number) => {
-    if (!user) return;
-    setLoadingServices(true);
-    try {
-      // Build query params with filters and search
-      const params: any = { page, page_size: 100 };
-      
-      // Add search if exists
-      if (servicesSearch) {
-        params.search = servicesSearch;
-      }
-      
-      // Add filters if exist
-      if (servicesFilters.status) {
-        params.status = servicesFilters.status;
-      }
-      if (servicesFilters.service_type) {
-        params.service_type = servicesFilters.service_type;
-      }
-      if (servicesFilters.assigned_to) {
-        params.assigned_to = servicesFilters.assigned_to;
-      }
-      
-      const res = await capitalServiceService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setServices(data);
-      setServicesPage(page);
-      setServicesTotalCount(res.count || data.length);
-      setServicesTotalPages(Math.ceil((res.count || data.length) / 100));
-    } catch (e) { logger.error('Capital: loadServicesPage', e); }
-    finally { setLoadingServices(false); }
-  };
-  
-  const filterServices = async (filters: any) => {
-    setServicesFilters(filters);
-    setServicesPage(1); // Reset to first page
-    // Trigger fetch with new filters
-    if (!user) return;
-    setLoadingServices(true);
-    try {
-      const params: any = { page: 1, page_size: 100 };
-      
-      if (servicesSearch) params.search = servicesSearch;
-      if (filters.status) params.status = filters.status;
-      if (filters.service_type) params.service_type = filters.service_type;
-      if (filters.assigned_to) params.assigned_to = filters.assigned_to;
-      
-      const res = await capitalServiceService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setServices(data);
-      setServicesPage(1);
-      setServicesTotalCount(res.count || data.length);
-      setServicesTotalPages(Math.ceil((res.count || data.length) / 100));
-    } catch (e) { logger.error('Capital: filterServices', e); }
-    finally { setLoadingServices(false); }
-  };
-  
-  const searchServices = async (searchTerm: string) => {
-    setServicesSearch(searchTerm);
-    setServicesPage(1); // Reset to first page
-    // Trigger fetch with new search
-    if (!user) return;
-    setLoadingServices(true);
-    try {
-      const params: any = { page: 1, page_size: 100 };
-      
-      if (searchTerm) params.search = searchTerm;
-      if (servicesFilters.status) params.status = servicesFilters.status;
-      if (servicesFilters.service_type) params.service_type = servicesFilters.service_type;
-      if (servicesFilters.assigned_to) params.assigned_to = servicesFilters.assigned_to;
-      
-      const res = await capitalServiceService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setServices(data);
-      setServicesPage(1);
-      setServicesTotalCount(res.count || data.length);
-      setServicesTotalPages(Math.ceil((res.count || data.length) / 100));
-    } catch (e) { logger.error('Capital: searchServices', e); }
-    finally { setLoadingServices(false); }
+  const searchServices = (searchTerm: string) => {
+    servicesQuery.current = { ...servicesQuery.current, search: searchTerm };
+    return queryServices(1);
   };
 
-  const fetchLoans = async () => {
-    if (!user) return;
-    setLoadingLoans(true);
-    try {
-      // Build query params with filters and search
-      const params: any = { page: 1, page_size: 100 };
-      
-      if (loansSearch) params.search = loansSearch;
-      if (loansFilters.status) params.status = loansFilters.status;
-      if (loansFilters.loan_type) params.loan_type = loansFilters.loan_type;
-      if (loansFilters.assigned_to) params.assigned_to = loansFilters.assigned_to;
-      
-      const res = await capitalLoanService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setLoans(data);
-      setLoansPage(1);
-      setLoansTotalCount(res.count || data.length);
-      setLoansTotalPages(Math.ceil((res.count || data.length) / 100));
-      
-      localStorage.setItem('capital_loans', JSON.stringify(data));
-    } catch (e) { logger.error('Capital: fetchLoans', e); }
-    finally { setLoadingLoans(false); }
+  // Loans
+  const loansQuery = useRef<ListQuery>({});
+  const loansRequest = useRef(0);
+  const queryLoans = (page: number) => runListQuery<CapitalLoan>({
+    label: 'loans', list: capitalLoanService.list, page, query: loansQuery.current,
+    requestRef: loansRequest, setItems: setLoans, setPage: setLoansPage,
+    setTotalCount: setLoansTotalCount, setTotalPages: setLoansTotalPages,
+    setLoading: setLoadingLoans, cacheKey: 'capital_loans',
+  });
+  const fetchLoans = () => queryLoans(1);
+  const loadLoansPage = (page: number) => queryLoans(page);
+  const filterLoans = (filters: ListQuery) => {
+    loansQuery.current = { search: loansQuery.current.search, ...filters };
+    return queryLoans(1);
   };
-  
-  const loadLoansPage = async (page: number) => {
-    if (!user) return;
-    setLoadingLoans(true);
-    try {
-      const params: any = { page, page_size: 100 };
-      
-      if (loansSearch) params.search = loansSearch;
-      if (loansFilters.status) params.status = loansFilters.status;
-      if (loansFilters.loan_type) params.loan_type = loansFilters.loan_type;
-      if (loansFilters.assigned_to) params.assigned_to = loansFilters.assigned_to;
-      
-      const res = await capitalLoanService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setLoans(data);
-      setLoansPage(page);
-      setLoansTotalCount(res.count || data.length);
-      setLoansTotalPages(Math.ceil((res.count || data.length) / 100));
-    } catch (e) { logger.error('Capital: loadLoansPage', e); }
-    finally { setLoadingLoans(false); }
+  const searchLoans = (searchTerm: string) => {
+    loansQuery.current = { ...loansQuery.current, search: searchTerm };
+    return queryLoans(1);
   };
-  
-  const filterLoans = async (filters: any) => {
-    setLoansFilters(filters);
-    setLoansPage(1);
-    if (!user) return;
-    setLoadingLoans(true);
-    try {
-      const params: any = { page: 1, page_size: 100 };
-      
-      if (loansSearch) params.search = loansSearch;
-      if (filters.status) params.status = filters.status;
-      if (filters.loan_type) params.loan_type = filters.loan_type;
-      if (filters.assigned_to) params.assigned_to = filters.assigned_to;
-      
-      const res = await capitalLoanService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setLoans(data);
-      setLoansPage(1);
-      setLoansTotalCount(res.count || data.length);
-      setLoansTotalPages(Math.ceil((res.count || data.length) / 100));
-    } catch (e) { logger.error('Capital: filterLoans', e); }
-    finally { setLoadingLoans(false); }
-  };
-  
-  const searchLoans = async (searchTerm: string) => {
-    setLoansSearch(searchTerm);
-    setLoansPage(1);
-    if (!user) return;
-    setLoadingLoans(true);
-    try {
-      const params: any = { page: 1, page_size: 100 };
-      
-      if (searchTerm) params.search = searchTerm;
-      if (loansFilters.status) params.status = loansFilters.status;
-      if (loansFilters.loan_type) params.loan_type = loansFilters.loan_type;
-      if (loansFilters.assigned_to) params.assigned_to = loansFilters.assigned_to;
-      
-      const res = await capitalLoanService.list(params) as any;
-      const data = Array.isArray(res) ? res : res.results || [];
-      setLoans(data);
-      setLoansPage(1);
-      setLoansTotalCount(res.count || data.length);
-      setLoansTotalPages(Math.ceil((res.count || data.length) / 100));
-    } catch (e) { logger.error('Capital: searchLoans', e); }
-    finally { setLoadingLoans(false); }
-  };
-
   // Load cached data immediately on mount
   useEffect(() => {
     if (user) {

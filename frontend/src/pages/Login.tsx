@@ -40,7 +40,8 @@ export default function Login() {
         'manager': '/manager',
         'employee': '/staff',
         'team_lead': '/staff',
-        'hr': '/hr'
+        'hr': '/hr',
+        'agent': '/agent'
       };
       const redirectPath = roleRouteMap[user.role] || '/login';
       navigate(redirectPath, { replace: true });

@@ -1,15 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContextDjango';
 import TopBar from '@/components/layout/TopBar';
 import { useCapital } from '@/contexts/CapitalCustomerContext';
 import { Button } from '@/components/ui/button';
 import { Plus, Phone, Mail, Trash2, Edit, RefreshCw, Upload, Download, ArrowRight } from 'lucide-react';
-import { CapitalCustomer, capitalCustomerService } from '@/services/capital.service';
+import { CapitalCustomer, capitalCustomerService, capitalFilterService, type CapitalCallCounts } from '@/services/capital.service';
 import CapitalCustomerModal, { INTEREST_OPTIONS, INTEREST_COLORS } from '@/components/capital/CapitalCustomerModal';
 import CapitalLoanModal from '@/components/capital/CapitalLoanModal';
 import CapitalServiceModal from '@/components/capital/CapitalServiceModal';
 import { Pagination } from '@/components/common/Pagination';
+import {
+  AdvancedFilterSheet, DateRangeInputs, FilterToolbar, activeParams, buildChips, dateRangeLabel, useFilterValues,
+  type FilterField,
+} from '@/components/common/AdvancedFilters';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 
@@ -20,6 +24,21 @@ const CALL_STATUS_COLORS: Record<string, string> = {
   busy: 'bg-orange-100 text-orange-700',
   not_interested: 'bg-gray-100 text-gray-700',
   custom: 'bg-blue-100 text-blue-700',
+};
+
+const CALL_STATUS_OPTIONS = [
+  { value: 'pending', label: 'Pending' },
+  { value: 'answered', label: 'Answered' },
+  { value: 'not_answered', label: 'Not Answered' },
+  { value: 'busy', label: 'Busy' },
+  { value: 'not_interested', label: 'Not Interested' },
+  { value: 'custom', label: 'Custom' },
+];
+
+// Filter values, keyed by API param name ('' = not filtered)
+const CALL_FILTERS = {
+  call_status: '', interest: '', is_converted: '', assigned_to: '', created_by: '',
+  date_from: '', date_to: '', call_date_from: '', call_date_to: '',
 };
 
 // Map interest → service_type default for the service modal
@@ -39,10 +58,9 @@ export default function AdminCapitalCustomers() {
     loadCustomersPage, searchCustomers, filterCustomers } = useCapital();
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [interestFilter, setInterestFilter] = useState('');
-  const [assigneeFilter, setAssigneeFilter] = useState('');
-  const [convertedFilter, setConvertedFilter] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const { values: filters, set: setFilter, setMany: setFilters, clear: clearFilters } = useFilterValues(CALL_FILTERS);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editing, setEditing] = useState<CapitalCustomer | null>(null);
 
@@ -56,23 +74,51 @@ export default function AdminCapitalCustomers() {
 
   // Use customers directly from context (already filtered by backend)
   const filtered = customers;
-  
-  // Handle search
-  const handleSearch = (value: string) => {
-    setSearch(value);
-    searchCustomers(value);
-  };
-  
-  // Handle filter
-  const handleFilter = () => {
-    const filters: any = {};
-    if (statusFilter) filters.call_status = statusFilter;
-    if (interestFilter) filters.interest = interestFilter;
-    if (assigneeFilter) filters.assigned_to = assigneeFilter;
-    if (convertedFilter) filters.is_converted = convertedFilter === 'yes';
-    filterCustomers(filters);
-  };
 
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  // Search + every filter, as sent to the server. Any change reloads page 1.
+  const query = useMemo<Record<string, string>>(() => ({ ...activeParams(filters), search: debouncedSearch }), [filters, debouncedSearch]);
+  useEffect(() => { filterCustomers(query); }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Count cards cover every page. Status / converted are left out so each card keeps its own count.
+  const [counts, setCounts] = useState<CapitalCallCounts | null>(null);
+  const countQuery = useMemo(() => {
+    const { call_status: _s, is_converted: _c, ...rest } = query;
+    return rest;
+  }, [query]);
+  useEffect(() => {
+    let live = true;
+    capitalFilterService.callCounts(countQuery).then((r) => { if (live) setCounts(r); }).catch(() => { /* cards keep the last counts */ });
+    return () => { live = false; };
+  }, [countQuery, customersTotalCount, customers]);
+
+  const isEmployee = currentUserRole === 'employee';
+  const peopleOptions = employees.map((e) => ({ value: String(e.id), label: e.name }));
+  const filterFields: FilterField[] = [
+    { key: 'call_status', label: 'Call Status', allLabel: 'All Status', options: CALL_STATUS_OPTIONS },
+    { key: 'interest', label: 'Interested In', allLabel: 'All Interests', options: INTEREST_OPTIONS },
+    { key: 'is_converted', label: 'Converted', allLabel: 'All', options: [{ value: 'true', label: 'Converted' }, { value: 'false', label: 'Not Converted' }] },
+    // Employees only see their own calls, so these two would offer nothing
+    { key: 'assigned_to', label: 'Assigned To', allLabel: 'All Assignees', options: peopleOptions, hidden: isEmployee },
+    { key: 'created_by', label: 'Added By', allLabel: 'Anyone', options: peopleOptions, hidden: isEmployee },
+  ];
+  const chips = buildChips(filterFields, filters, setFilter, 'Added');
+  if (filters.call_date_from || filters.call_date_to) {
+    chips.push({
+      key: 'call_date',
+      label: `Called: ${dateRangeLabel(filters.call_date_from, filters.call_date_to)}`,
+      onClear: () => setFilters({ call_date_from: '', call_date_to: '' }),
+    });
+  }
+  const clearAll = () => { clearFilters(); setSearch(''); };
+  /** Clicking a count card toggles that filter. */
+  const toggleCard = (key: 'call_status' | 'is_converted', value: string) =>
+    setFilter(key, filters[key] === value ? '' : value);
+  
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const toggleSelect = (id: string) =>
@@ -93,14 +139,9 @@ export default function AdminCapitalCustomers() {
   const handleExport = async () => {
     try {
       // Fetch ALL customers with current filters (no pagination limit)
-      const params: any = { page_size: 10000 }; // Large number to get all records
-      
-      if (search) params.search = search;
-      if (statusFilter) params.call_status = statusFilter;
-      if (interestFilter) params.interest = interestFilter;
-      if (assigneeFilter) params.assigned_to = assigneeFilter;
-      if (convertedFilter) params.is_converted = convertedFilter === 'yes';
-      
+      // Every record matching the current search + filters (no pagination limit)
+      const params: any = { ...query, page_size: 10000 };
+
       const res = await capitalCustomerService.list(params) as any;
       const allCustomers = Array.isArray(res) ? res : res.results || [];
       
@@ -159,77 +200,65 @@ export default function AdminCapitalCustomers() {
 
   const interestLabel = (val?: string) => INTEREST_OPTIONS.find(o => o.value === val)?.label || '—';
 
-  // ── Counts (always based on filtered list) ──────────────────────────────
-  const totalCount = customersTotalCount;
-  const filteredCount = filtered.length;
-  const convertedCount = filtered.filter(c => c.is_converted).length;
-  const pendingCount = filtered.filter(c => c.call_status === 'pending').length;
-  const answeredCount = filtered.filter(c => c.call_status === 'answered').length;
-  const notAnsweredCount = filtered.filter(c => c.call_status === 'not_answered').length;
-  const notInterestedCount = filtered.filter(c => c.call_status === 'not_interested').length;
-
   return (
     <div className="min-h-screen">
       <TopBar title="Eswari Capital — Calls" subtitle="Manage call database" />
       <div className="p-4 md:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-          {/* Filters - Stack on mobile, row on desktop */}
-          <div className="flex flex-col sm:flex-row flex-wrap gap-2 w-full sm:w-auto">
-            <input type="text" placeholder="Search..." value={search} onChange={e => handleSearch(e.target.value)}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-48" />
-            <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); handleFilter(); }}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Status</option>
-              <option value="pending">Pending</option>
-              <option value="answered">Answered</option>
-              <option value="not_answered">Not Answered</option>
-              <option value="busy">Busy</option>
-              <option value="not_interested">Not Interested</option>
-            </select>
-            <select value={interestFilter} onChange={e => { setInterestFilter(e.target.value); handleFilter(); }}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Interests</option>
-              {INTEREST_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <select value={assigneeFilter} onChange={e => { setAssigneeFilter(e.target.value); handleFilter(); }}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Assignees</option>
-              {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-            </select>
-            <select value={convertedFilter} onChange={e => { setConvertedFilter(e.target.value); handleFilter(); }}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Converted</option>
-              <option value="yes">Converted</option>
-              <option value="no">Not Converted</option>
-            </select>
-          </div>
-          
-          {/* Action buttons - Stack on mobile */}
-          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-            <label className="cursor-pointer flex-1 sm:flex-none">
-              <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
-              <span className="inline-flex items-center justify-center gap-1 px-3 py-2 border rounded-full text-sm hover:bg-muted cursor-pointer w-full sm:w-auto">
-                <Upload className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Import</span>
-              </span>
-            </label>
-            <Button variant="outline" size="sm" className="rounded-full flex-1 sm:flex-none" onClick={downloadTemplate}>
-              <Download className="w-3.5 h-3.5 sm:mr-1" />
-              <span className="hidden sm:inline">Template</span>
-            </Button>
-            <Button variant="outline" size="sm" className="rounded-full flex-1 sm:flex-none" onClick={handleExport}>
-              <Download className="w-3.5 h-3.5 sm:mr-1" />
-              <span className="hidden sm:inline">Export ({customersTotalCount})</span>
-            </Button>
-            <Button variant="outline" size="sm" className="rounded-full" onClick={refreshCustomers}>
-              <RefreshCw className="w-3.5 h-3.5" />
-            </Button>
-            <Button size="sm" className="rounded-full w-full sm:w-auto" onClick={() => { setEditing(null); setIsModalOpen(true); }}>
-              <Plus className="w-3.5 h-3.5 mr-1" />Add Call
-            </Button>
-          </div>
-        </div>
+        <FilterToolbar
+          search={search}
+          onSearch={setSearch}
+          placeholder="Search name, phone, email, company..."
+          chips={chips}
+          onOpenFilters={() => setFilterOpen(true)}
+          onClearAll={clearAll}
+          actions={(
+            <>
+              <label className="cursor-pointer">
+                <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
+                <span className="inline-flex items-center justify-center gap-1 px-3 h-9 border rounded-full text-sm hover:bg-muted cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Import</span>
+                </span>
+              </label>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={downloadTemplate}>
+                <Download className="w-3.5 h-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Template</span>
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={handleExport}>
+                <Download className="w-3.5 h-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Export ({customersTotalCount})</span>
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={refreshCustomers} aria-label="Refresh">
+                <RefreshCw className="w-3.5 h-3.5" />
+              </Button>
+              <Button size="sm" className="rounded-full h-9" onClick={() => { setEditing(null); setIsModalOpen(true); }}>
+                <Plus className="w-3.5 h-3.5 mr-1" />Add Call
+              </Button>
+            </>
+          )}
+        />
 
+        <AdvancedFilterSheet
+          open={filterOpen}
+          onOpenChange={setFilterOpen}
+          fields={filterFields}
+          values={filters}
+          onChange={setFilter}
+          onClear={clearAll}
+          dateHint="Quick Select, month and custom range filter by the day a call was added (Added On)."
+        >
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Call Date</label>
+            <p className="text-xs text-muted-foreground">The day the call was made.</p>
+            <DateRangeInputs
+              idPrefix="f-call"
+              from={filters.call_date_from}
+              to={filters.call_date_to}
+              setFrom={(v) => setFilter('call_date_from', v)}
+              setTo={(v) => setFilter('call_date_to', v)}
+            />
+          </div>
+        </AdvancedFilterSheet>
         {/* Pagination - Top */}
         <Pagination
           currentPage={customersPage}
@@ -250,34 +279,36 @@ export default function AdminCapitalCustomers() {
           </div>
         )}
 
-        {/* ── Count summary bar ── */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-          <div className="glass-card rounded-xl px-3 py-2 text-center col-span-2 sm:col-span-1">
-            <div className="text-lg font-bold text-foreground">{filteredCount}</div>
-            <div className="text-xs text-muted-foreground">{filteredCount === totalCount ? 'Total' : `of ${totalCount}`}</div>
-          </div>
-          <div className="glass-card rounded-xl px-3 py-2 text-center cursor-pointer hover:ring-2 hover:ring-green-300" onClick={() => setConvertedFilter(convertedFilter === 'yes' ? '' : 'yes')}>
-            <div className="text-lg font-bold text-green-600">{convertedCount}</div>
-            <div className="text-xs text-muted-foreground">Converted</div>
-          </div>
-          <div className="glass-card rounded-xl px-3 py-2 text-center cursor-pointer hover:ring-2 hover:ring-yellow-300" onClick={() => setStatusFilter(statusFilter === 'pending' ? '' : 'pending')}>
-            <div className="text-lg font-bold text-yellow-600">{pendingCount}</div>
-            <div className="text-xs text-muted-foreground">Pending</div>
-          </div>
-          <div className="glass-card rounded-xl px-3 py-2 text-center cursor-pointer hover:ring-2 hover:ring-green-300" onClick={() => setStatusFilter(statusFilter === 'answered' ? '' : 'answered')}>
-            <div className="text-lg font-bold text-green-600">{answeredCount}</div>
-            <div className="text-xs text-muted-foreground">Answered</div>
-          </div>
-          <div className="glass-card rounded-xl px-3 py-2 text-center cursor-pointer hover:ring-2 hover:ring-red-300" onClick={() => setStatusFilter(statusFilter === 'not_answered' ? '' : 'not_answered')}>
-            <div className="text-lg font-bold text-red-500">{notAnsweredCount}</div>
-            <div className="text-xs text-muted-foreground">Not Answered</div>
-          </div>
-          <div className="glass-card rounded-xl px-3 py-2 text-center cursor-pointer hover:ring-2 hover:ring-gray-300" onClick={() => setStatusFilter(statusFilter === 'not_interested' ? '' : 'not_interested')}>
-            <div className="text-lg font-bold text-gray-500">{notInterestedCount}</div>
-            <div className="text-xs text-muted-foreground">Not Interested</div>
-          </div>
+        {/* ── Count cards (all pages of the current search + filters; click to filter) ── */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+          {([
+            { label: 'Total', value: counts?.total, color: 'text-foreground', active: !filters.call_status && !filters.is_converted,
+              onClick: () => setFilters({ call_status: '', is_converted: '' }) },
+            { label: 'Converted', value: counts?.converted, color: 'text-green-600', active: filters.is_converted === 'true',
+              onClick: () => toggleCard('is_converted', 'true') },
+            ...CALL_STATUS_OPTIONS.filter((o) => o.value !== 'custom').map((o) => ({
+              label: o.label,
+              value: counts ? counts.by_status[o.value] ?? 0 : undefined,
+              color: CALL_STATUS_COLORS[o.value]?.split(' ').find((cls) => cls.startsWith('text-')) ?? 'text-foreground',
+              active: filters.call_status === o.value,
+              onClick: () => toggleCard('call_status', o.value),
+            })),
+          ]).map((card) => (
+            <button
+              key={card.label}
+              type="button"
+              onClick={card.onClick}
+              aria-pressed={card.active}
+              className={`glass-card rounded-xl px-3 py-2 text-center transition-shadow hover:ring-2 hover:ring-primary/30 ${card.active && card.label !== 'Total' ? 'ring-2 ring-primary' : ''}`}
+            >
+              <div className={`text-lg font-bold ${card.color}`}>{card.value ?? '…'}</div>
+              <div className="text-xs text-muted-foreground">{card.label}</div>
+            </button>
+          ))}
         </div>
-
+        {(filters.call_status || filters.is_converted) && (
+          <p className="text-xs text-muted-foreground -mt-2">Showing {customersTotalCount} of {counts?.total ?? '…'} calls.</p>
+        )}
         {/* Desktop Table View - Hidden on mobile */}
         <div className="hidden md:block glass-card rounded-2xl overflow-x-auto">
           <table className="w-full text-sm">

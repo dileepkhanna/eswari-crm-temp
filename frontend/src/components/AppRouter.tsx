@@ -90,6 +90,10 @@ import StaffEmailMarketing from '@/pages/staff/StaffEmailMarketing';
 import StaffASECustomers from '@/pages/staff/StaffASECustomers';
 import StaffASELeads from '@/pages/staff/StaffASELeads';
 
+import AdminAgentData from '@/pages/admin/AdminAgentData';
+import AdminCapitalLeads from '@/pages/admin/AdminCapitalLeads';
+import ManagerCapitalLeads from '@/pages/manager/ManagerCapitalLeads';
+import StaffCapitalLeads from '@/pages/staff/StaffCapitalLeads';
 import AdminCapitalCustomers from '@/pages/admin/AdminCapitalCustomers';
 import AdminCapitalTasks from '@/pages/admin/AdminCapitalTasks';
 import AdminCapitalLoans from '@/pages/admin/AdminCapitalLoans';
@@ -109,6 +113,11 @@ import CapitalTools from '@/pages/capital/CapitalTools';
 import DashboardIndex from '@/components/DashboardIndex';
 
 import StaffConversionAnalytics from '@/pages/staff/StaffConversionAnalytics';
+
+// Agent Pages
+import AgentDashboard from '@/pages/agent/AgentDashboard';
+import AgentMyData from '@/pages/agent/AgentMyData';
+import AgentAnnouncements from '@/pages/agent/AgentAnnouncements';
 
 // HR Pages
 import HRDashboard from '@/pages/hr/HRDashboard';
@@ -178,7 +187,9 @@ const AppRouter = () => {
         <Route path="team" element={<AdminTeam />} />
         <Route path="leads" element={<AdminLeads />} />
         <Route path="customers" element={<AdminCustomers />} />
+        <Route path="agent-data" element={<AdminAgentData />} />
         <Route path="capital-customers" element={<AdminCapitalCustomers />} />
+        <Route path="capital-leads" element={<AdminCapitalLeads />} />
         <Route path="capital-dashboard" element={<CapitalDashboard />} />
         <Route path="capital-reports" element={<CapitalReports />} />
         <Route path="capital-activity" element={<CapitalActivity />} />
@@ -228,6 +239,7 @@ const AppRouter = () => {
         <Route path="leads" element={<ManagerLeads />} />
         <Route path="customers" element={<ManagerCustomers />} />
         <Route path="capital-customers" element={<ManagerCapitalCustomers />} />
+        <Route path="capital-leads" element={<ManagerCapitalLeads />} />
         <Route path="capital-dashboard" element={<CapitalDashboard />} />
         <Route path="capital-reports" element={<CapitalReports />} />
         <Route path="capital-activity" element={<CapitalActivity />} />
@@ -262,6 +274,7 @@ const AppRouter = () => {
         <Route path="leads" element={<StaffLeads />} />
         <Route path="customers" element={<StaffCustomers />} />
         <Route path="capital-customers" element={<StaffCapitalCustomers />} />
+        <Route path="capital-leads" element={<StaffCapitalLeads />} />
         <Route path="capital-dashboard" element={<CapitalDashboard />} />
         <Route path="capital-reports" element={<CapitalReports />} />
         <Route path="capital-activity" element={<CapitalActivity />} />
@@ -277,6 +290,16 @@ const AppRouter = () => {
         <Route path="calendar" element={<Calendar />} />
         <Route path="announcements" element={<StaffAnnouncements />} />
         <Route path="settings" element={<EmployeeSettings />} />
+      </Route>
+
+      {/* Agent Routes (collect data for the three companies) */}
+      <Route path="/agent" element={<DashboardLayout requiredRole="agent" />}>
+        <Route index element={<AgentDashboard />} />
+        {/* Add Data now lives inside My Data; keep old links working */}
+        <Route path="add-data" element={<Navigate to="/agent/my-data?add=1" replace />} />
+        <Route path="my-data" element={<AgentMyData />} />
+        <Route path="announcements" element={<AgentAnnouncements />} />
+        <Route path="settings" element={<SettingsPage />} />
       </Route>
 
       {/* HR Routes */}

@@ -1,13 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import TopBar from '@/components/layout/TopBar';
 import { useCapital } from '@/contexts/CapitalCustomerContext';
 import { Button } from '@/components/ui/button';
 import { Plus, Trash2, Edit, RefreshCw, ClipboardList, Upload, Download, Eye } from 'lucide-react';
-import { CapitalLoan, capitalLoanService } from '@/services/capital.service';
+import { CapitalLoan, capitalFilterService, capitalLoanService } from '@/services/capital.service';
 import CapitalLoanModal from '@/components/capital/CapitalLoanModal';
 import CapitalLoanDetailsModal from '@/components/capital/CapitalLoanDetailsModal';
 import CapitalTaskModal from '@/components/capital/CapitalTaskModal';
 import { Pagination } from '@/components/common/Pagination';
+import {
+  AdvancedFilterSheet, FilterToolbar, activeParams, buildChips, useFilterValues, type FilterField,
+} from '@/components/common/AdvancedFilters';
+import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 
@@ -26,6 +30,21 @@ const LOAN_TYPE_LABELS: Record<string, string> = {
   vehicle: 'Vehicle', education: 'Education', gold: 'Gold',
   mortgage: 'Mortgage', other: 'Other',
 };
+
+const LOAN_STATUS_OPTIONS = [
+  { value: 'inquiry', label: 'Inquiry' }, { value: 'documents_pending', label: 'Documents Pending' },
+  { value: 'under_review', label: 'Under Review' }, { value: 'approved', label: 'Approved' },
+  { value: 'disbursed', label: 'Disbursed' }, { value: 'rejected', label: 'Rejected' }, { value: 'closed', label: 'Closed' },
+];
+
+// Filter values, keyed by API param name ('' = not filtered)
+const LOAN_FILTERS = {
+  status: '', loan_type: '', bank: '', assigned_to: '', created_by: '',
+  amount_min: '', amount_max: '', date_from: '', date_to: '',
+};
+
+/** 500000 -> '₹5,00,000' for chips */
+const rupees = (v: string) => `₹${Number(v).toLocaleString('en-IN')}`;
 
 export default function AdminCapitalLoans() {
   const { 
@@ -48,37 +67,32 @@ export default function AdminCapitalLoans() {
     filterLoans
   } = useCapital();
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [assigneeFilter, setAssigneeFilter] = useState('');
-  const [bankFilter, setBankFilter] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const { values: filters, set: setFilter, setMany: setFilters, clear: clearFilters } = useFilterValues(LOAN_FILTERS);
+  // Every bank / loan type in the records this user can see (not just the loaded page)
+  const [options, setOptions] = useState<{ banks: string[]; loan_types: string[] }>({ banks: [], loan_types: [] });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editing, setEditing] = useState<CapitalLoan | null>(null);
   const [viewing, setViewing] = useState<CapitalLoan | null>(null);
   const [taskLoan, setTaskLoan] = useState<CapitalLoan | null>(null);
 
-  // Get unique loan types from actual data
-  const uniqueLoanTypes = [...new Set(loans.map(l => l.loan_type).filter(Boolean))] as string[];
-  const uniqueBanks = [...new Set(loans.map(l => l.bank_name).filter(Boolean))] as string[];
+  useEffect(() => {
+    capitalFilterService.loanOptions().then(setOptions).catch(() => { /* dropdowns stay empty */ });
+  }, [loansTotalCount]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  // Search + every filter, as sent to the server. Any change reloads page 1.
+  const query = useMemo<Record<string, string>>(() => ({ ...activeParams(filters), search: debouncedSearch }), [filters, debouncedSearch]);
+  useEffect(() => { filterLoans(query); }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Use loans directly from context (already filtered by backend)
   const filtered = loans;
   
-  // Handle search
-  const handleSearch = (value: string) => {
-    setSearch(value);
-    searchLoans(value);
-  };
-  
-  // Handle filter
-  const handleFilter = () => {
-    const filters: any = {};
-    if (statusFilter) filters.status = statusFilter;
-    if (typeFilter) filters.loan_type = typeFilter;
-    if (assigneeFilter) filters.assigned_to = assigneeFilter;
-    filterLoans(filters);
-  };
-
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const toggleSelect = (id: string) =>
@@ -101,13 +115,8 @@ export default function AdminCapitalLoans() {
   const handleExport = async () => {
     try {
       // Fetch ALL loans with current filters (no pagination limit)
-      const params: any = { page_size: 10000 }; // Large number to get all records
-      
-      if (search) params.search = search;
-      if (statusFilter) params.status = statusFilter;
-      if (typeFilter) params.loan_type = typeFilter;
-      if (assigneeFilter) params.assigned_to = assigneeFilter;
-      
+      const params: any = { ...query, page_size: 10000 };
+
       const res = await capitalLoanService.list(params) as any;
       const allLoans = Array.isArray(res) ? res : res.results || [];
       
@@ -183,70 +192,93 @@ export default function AdminCapitalLoans() {
     e.target.value = '';
   };
 
+  const isEmployee = currentUserRole === 'employee';
+  const peopleOptions = employees.map((e) => ({ value: String(e.id), label: e.name }));
+  const filterFields: FilterField[] = [
+    { key: 'status', label: 'Loan Status', allLabel: 'All Status', options: LOAN_STATUS_OPTIONS },
+    { key: 'loan_type', label: 'Loan Type', allLabel: 'All Types', options: options.loan_types.map((t) => ({ value: t, label: formatLoanType(t) })) },
+    { key: 'bank', label: 'Bank', allLabel: 'All Banks', options: options.banks.map((b) => ({ value: b, label: b })) },
+    // Employees only see their own loans, so these two would offer nothing
+    { key: 'assigned_to', label: 'Assigned To', allLabel: 'All Assignees', options: peopleOptions, hidden: isEmployee },
+    { key: 'created_by', label: 'Added By', allLabel: 'Anyone', options: peopleOptions, hidden: isEmployee },
+  ];
+  const chips = buildChips(filterFields, filters, setFilter, 'Added');
+  if (filters.amount_min || filters.amount_max) {
+    chips.push({
+      key: 'amount',
+      label: filters.amount_min && filters.amount_max
+        ? `Amount: ${rupees(filters.amount_min)} – ${rupees(filters.amount_max)}`
+        : filters.amount_min ? `Amount ≥ ${rupees(filters.amount_min)}` : `Amount ≤ ${rupees(filters.amount_max)}`,
+      onClear: () => setFilters({ amount_min: '', amount_max: '' }),
+    });
+  }
+  const clearAll = () => { clearFilters(); setSearch(''); };
+  const amountReversed = !!(filters.amount_min && filters.amount_max && Number(filters.amount_min) > Number(filters.amount_max));
+
   return (
     <div className="min-h-screen">
       <TopBar title="Eswari Capital — Loans" subtitle="Manage loan applications" />
       <div className="p-4 md:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-          <div className="flex flex-col sm:flex-row flex-wrap gap-2 w-full sm:w-auto">
-            <input type="text" placeholder="Search..." value={search} onChange={e => handleSearch(e.target.value)}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-48" />
-            <select value={typeFilter} onChange={e => { setTypeFilter(e.target.value); handleFilter(); }}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Types</option>
-              {uniqueLoanTypes.sort().map(type => (
-                <option key={type} value={type}>{formatLoanType(type)}</option>
-              ))}
-            </select>
-            <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); handleFilter(); }}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Status</option>
-              <option value="inquiry">Inquiry</option>
-              <option value="documents_pending">Documents Pending</option>
-              <option value="under_review">Under Review</option>
-              <option value="approved">Approved</option>
-              <option value="disbursed">Disbursed</option>
-              <option value="rejected">Rejected</option>
-              <option value="closed">Closed</option>
-            </select>
-            <select value={assigneeFilter} onChange={e => setAssigneeFilter(e.target.value)}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Assignees</option>
-              {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-            </select>
-            {uniqueBanks.length > 0 && (
-              <select value={bankFilter} onChange={e => setBankFilter(e.target.value)}
-                className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-                <option value="">All Banks</option>
-                {uniqueBanks.map(b => <option key={b} value={b}>{b}</option>)}
-              </select>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-            <label className="cursor-pointer flex-1 sm:flex-none">
-              <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
-              <span className="inline-flex items-center justify-center gap-1 px-3 py-2 border rounded-full text-sm hover:bg-muted cursor-pointer w-full sm:w-auto">
-                <Upload className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Import</span>
-              </span>
-            </label>
-            <Button variant="outline" size="sm" className="rounded-full flex-1 sm:flex-none" onClick={downloadTemplate}>
-              <Download className="w-3.5 h-3.5 sm:mr-1" />
-              <span className="hidden sm:inline">Template</span>
-            </Button>
-            <Button variant="outline" size="sm" className="rounded-full flex-1 sm:flex-none" onClick={handleExport}>
-              <Download className="w-3.5 h-3.5 sm:mr-1" />
-              <span className="hidden sm:inline">Export ({loansTotalCount})</span>
-            </Button>
-            <Button variant="outline" size="sm" className="rounded-full" onClick={refreshLoans}>
-              <RefreshCw className="w-3.5 h-3.5" />
-            </Button>
-            <Button size="sm" className="rounded-full w-full sm:w-auto" onClick={() => { setEditing(null); setIsModalOpen(true); }}>
-              <Plus className="w-3.5 h-3.5 mr-1" />Add Loan
-            </Button>
-          </div>
-        </div>
+        <FilterToolbar
+          search={search}
+          onSearch={setSearch}
+          placeholder="Search applicant, phone, email, bank..."
+          chips={chips}
+          onOpenFilters={() => setFilterOpen(true)}
+          onClearAll={clearAll}
+          actions={(
+            <>
+              <label className="cursor-pointer">
+                <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
+                <span className="inline-flex items-center justify-center gap-1 px-3 h-9 border rounded-full text-sm hover:bg-muted cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Import</span>
+                </span>
+              </label>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={downloadTemplate}>
+                <Download className="w-3.5 h-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Template</span>
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={handleExport}>
+                <Download className="w-3.5 h-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Export ({loansTotalCount})</span>
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={refreshLoans} aria-label="Refresh">
+                <RefreshCw className="w-3.5 h-3.5" />
+              </Button>
+              <Button size="sm" className="rounded-full h-9" onClick={() => { setEditing(null); setIsModalOpen(true); }}>
+                <Plus className="w-3.5 h-3.5 mr-1" />Add Loan
+              </Button>
+            </>
+          )}
+        />
 
+        <AdvancedFilterSheet
+          open={filterOpen}
+          onOpenChange={setFilterOpen}
+          fields={filterFields}
+          values={filters}
+          onChange={setFilter}
+          onClear={clearAll}
+          dateHint="Quick Select, month and custom range filter by the day a loan was added."
+        >
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Loan Amount (₹)</label>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="f-amount-min" className="text-xs text-muted-foreground">Min</label>
+                <Input id="f-amount-min" type="number" min={0} inputMode="numeric" className="mt-1" placeholder="e.g. 100000"
+                  value={filters.amount_min} onChange={(e) => setFilter('amount_min', e.target.value)} />
+              </div>
+              <div>
+                <label htmlFor="f-amount-max" className="text-xs text-muted-foreground">Max</label>
+                <Input id="f-amount-max" type="number" min={0} inputMode="numeric" className="mt-1" placeholder="e.g. 500000"
+                  value={filters.amount_max} onChange={(e) => setFilter('amount_max', e.target.value)} />
+              </div>
+            </div>
+            {amountReversed && <p className="text-xs text-muted-foreground">Min is above Max, so the two are swapped.</p>}
+          </div>
+        </AdvancedFilterSheet>
         {/* Pagination - Top */}
         <Pagination
           currentPage={loansPage}
@@ -396,7 +428,7 @@ export default function AdminCapitalLoans() {
           employees={employees}
           currentUserId={currentUserId}
           currentUserRole={currentUserRole}
-          allLoanTypes={uniqueLoanTypes}
+          allLoanTypes={options.loan_types}
           onClose={() => { setIsModalOpen(false); setEditing(null); }}
           onSave={async (data) => {
             if (editing) await updateLoan(editing.id, data);

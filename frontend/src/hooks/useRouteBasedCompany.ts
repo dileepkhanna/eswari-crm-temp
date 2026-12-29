@@ -46,9 +46,11 @@ const ROUTE_COMPANY_MAP: Record<string, number> = {
   '/admin/capital-customers': 3,
   '/admin/capital-dashboard': 3,
   '/admin/capital-employees': 3,
+  '/admin/capital-leads': 3,
   '/capital-customers': 3,
   '/capital-dashboard': 3,
   '/capital-employees': 3,
+  '/capital-leads': 3,
 };
 
 export function useRouteBasedCompany() {

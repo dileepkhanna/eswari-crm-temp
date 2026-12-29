@@ -201,6 +201,7 @@ class User(AbstractUser):
         ('team_lead', 'Team Lead'),
         ('employee', 'Employee'),
         ('hr', 'HR'),
+        ('agent', 'Agent'),
     ], default='employee')
     company = models.ForeignKey(
         'Company',
@@ -336,6 +337,7 @@ class InviteToken(models.Model):
     ROLE_CHOICES = [
         ('manager', 'Manager'),
         ('employee', 'Employee'),
+        ('agent', 'Agent'),
     ]
 
     token = models.UUIDField(default=_uuid.uuid4, unique=True, editable=False)

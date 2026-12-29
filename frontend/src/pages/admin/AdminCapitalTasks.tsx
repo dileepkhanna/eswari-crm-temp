@@ -1,9 +1,15 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import TopBar from '@/components/layout/TopBar';
 import { useCapital } from '@/contexts/CapitalCustomerContext';
 import { Button } from '@/components/ui/button';
 import { Plus, Trash2, Edit, RefreshCw, Upload, Download } from 'lucide-react';
-import { CapitalTask } from '@/services/capital.service';
+import { CapitalTask, capitalTaskService } from '@/services/capital.service';
+import { getApiError } from '@/services/agent-data.service';
+import { Pagination } from '@/components/common/Pagination';
+import {
+  AdvancedFilterSheet, FilterToolbar, activeParams, buildChips, useFilterValues, type FilterField,
+} from '@/components/common/AdvancedFilters';
 import CapitalTaskModal from '@/components/capital/CapitalTaskModal';
 import { format } from 'date-fns';
 import * as XLSX from 'xlsx';
@@ -21,28 +27,86 @@ const PRIORITY_COLORS: Record<string, string> = {
   high: 'bg-orange-100 text-orange-700', urgent: 'bg-red-100 text-red-700',
 };
 
+const PAGE_SIZE = 50;
+
+const TASK_STATUS_OPTIONS = [
+  { value: 'in_progress', label: 'In Progress' }, { value: 'follow_up', label: 'Follow Up' },
+  { value: 'document_collection', label: 'Document Collection' }, { value: 'processing', label: 'Processing' },
+  { value: 'completed', label: 'Completed' }, { value: 'rejected', label: 'Rejected' },
+];
+const PRIORITY_OPTIONS = [
+  { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'urgent', label: 'Urgent' },
+];
+const LINKED_OPTIONS = [
+  { value: 'loan', label: 'Linked to Loan' }, { value: 'service', label: 'Linked to Service' }, { value: 'none', label: 'Not linked' },
+];
+const DUE_OPTIONS = [
+  { value: 'overdue', label: 'Overdue (still open)' }, { value: 'today', label: 'Due Today' },
+  { value: 'upcoming', label: 'Upcoming' }, { value: 'none', label: 'No due date' },
+];
+
+// Filter values, keyed by API param name ('' = not filtered)
+const TASK_FILTERS = {
+  status: '', priority: '', linked: '', due: '', assigned_to: '', created_by: '', date_from: '', date_to: '',
+};
+
 export default function AdminCapitalTasks() {
-  const { tasks, loans, services, employees, currentUserId, currentUserRole,
-    loadingTasks, addTask, updateTask, deleteTask, refreshTasks, bulkImportTasks } = useCapital();
+  // addTask / updateTask / deleteTask / bulkImportTasks still go through the shared context (it keeps
+  // the task list other screens use); this page loads its own filtered, paginated list from the server.
+  const { loans, services, employees, currentUserId, currentUserRole,
+    addTask, updateTask, deleteTask, bulkImportTasks } = useCapital();
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('');
-  const [assigneeFilter, setAssigneeFilter] = useState('');
-  const [linkFilter, setLinkFilter] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const { values: filters, set: setFilter, clear: clearFilters } = useFilterValues(TASK_FILTERS);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editing, setEditing] = useState<CapitalTask | null>(null);
 
-  const filtered = tasks.filter(t => {
-    const matchSearch = !search || [t.title, t.loan_name, t.service_name, t.assigned_to_name].some(v => v?.toLowerCase().includes(search.toLowerCase()));
-    const matchStatus = !statusFilter || t.status === statusFilter;
-    const matchPriority = !priorityFilter || t.priority === priorityFilter;
-    const matchAssignee = !assigneeFilter || String(t.assigned_to) === assigneeFilter;
-    const matchLink = !linkFilter
-      || (linkFilter === 'loan' && t.loan)
-      || (linkFilter === 'service' && t.service)
-      || (linkFilter === 'none' && !t.loan && !t.service);
-    return matchSearch && matchStatus && matchPriority && matchAssignee && matchLink;
-  });
+  const [tasks, setTasks] = useState<CapitalTask[]>([]);
+  const [loadingTasks, setLoadingTasks] = useState(true);
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  // Search + every filter, as sent to the server. Any change goes back to page 1.
+  const query = useMemo<Record<string, string>>(() => ({ ...activeParams(filters), search: debouncedSearch }), [filters, debouncedSearch]);
+  useEffect(() => { setPage(1); }, [query]);
+
+  const loadTasks = useCallback(async () => {
+    setLoadingTasks(true);
+    try {
+      const res = await capitalTaskService.list({ page, page_size: PAGE_SIZE, ...activeParams(query) }) as any;
+      const rows: CapitalTask[] = Array.isArray(res) ? res : res?.results || [];
+      setTasks(rows);
+      setTotalCount(Array.isArray(res) ? rows.length : res?.count ?? rows.length);
+    } catch (err) {
+      toast.error(getApiError(err, 'Could not load tasks.'));
+    } finally {
+      setLoadingTasks(false);
+    }
+  }, [page, query]);
+
+  useEffect(() => { loadTasks(); }, [loadTasks]);
+
+  const filtered = tasks; // search and filters are applied by the server
+
+  const isEmployee = currentUserRole === 'employee';
+  const peopleOptions = employees.map((e) => ({ value: String(e.id), label: e.name }));
+  const filterFields: FilterField[] = [
+    { key: 'status', label: 'Status', allLabel: 'All Status', options: TASK_STATUS_OPTIONS },
+    { key: 'priority', label: 'Priority', allLabel: 'All Priorities', options: PRIORITY_OPTIONS },
+    { key: 'linked', label: 'Linked To', allLabel: 'All Links', options: LINKED_OPTIONS },
+    { key: 'due', label: 'Due Date', allLabel: 'Any Due Date', options: DUE_OPTIONS },
+    // Employees only see their own tasks, so these two would offer nothing
+    { key: 'assigned_to', label: 'Assigned To', allLabel: 'All Assignees', options: peopleOptions, hidden: isEmployee },
+    { key: 'created_by', label: 'Added By', allLabel: 'Anyone', options: peopleOptions, hidden: isEmployee },
+  ];
+  const chips = buildChips(filterFields, filters, setFilter, 'Added');
+  const clearAll = () => { clearFilters(); setSearch(''); };
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -54,15 +118,26 @@ export default function AdminCapitalTasks() {
     if (!confirm(`Delete ${selected.size} task(s)?`)) return;
     await Promise.all([...selected].map(id => deleteTask(id)));
     setSelected(new Set());
+    loadTasks();
   };
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this task?')) return;
     await deleteTask(id);
+    loadTasks();
   };
 
-  const handleExport = () => {
-    const data = filtered.map(t => ({
+  const handleExport = async () => {
+    let rows: CapitalTask[];
+    try {
+      // Every task matching the current search + filters, not only this page
+      const res = await capitalTaskService.list({ ...activeParams(query), page_size: 10000 }) as any;
+      rows = Array.isArray(res) ? res : res?.results || [];
+    } catch (err) {
+      toast.error(getApiError(err, 'Could not export tasks.'));
+      return;
+    }
+    const data = rows.map(t => ({
       Title: t.title, Description: t.description || '',
       Status: t.status.replace(/_/g, ' '), Priority: t.priority,
       'Linked Loan': t.loan_name || '', 'Loan Phone': t.loan_phone || '',
@@ -75,6 +150,7 @@ export default function AdminCapitalTasks() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Tasks');
     XLSX.writeFile(wb, `capital-tasks-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success(`Exported ${data.length} tasks`);
   };
 
   const downloadTemplate = () => {
@@ -102,6 +178,7 @@ export default function AdminCapitalTasks() {
         priority: r['Priority']?.toLowerCase() || 'medium',
         due_date: r['Due Date'] || undefined,
       })));
+      loadTasks();
     };
     reader.readAsArrayBuffer(file);
     e.target.value = '';
@@ -111,66 +188,49 @@ export default function AdminCapitalTasks() {
     <div className="min-h-screen">
       <TopBar title="Eswari Capital — Tasks" subtitle="Follow-up tasks for loans and services" />
       <div className="p-4 md:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-          <div className="flex flex-col sm:flex-row flex-wrap gap-2 w-full sm:w-auto">
-            <input type="text" placeholder="Search..." value={search} onChange={e => setSearch(e.target.value)}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-48" />
-            <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Status</option>
-              <option value="in_progress">In Progress</option>
-              <option value="follow_up">Follow Up</option>
-              <option value="document_collection">Document Collection</option>
-              <option value="processing">Processing</option>
-              <option value="completed">Completed</option>
-              <option value="rejected">Rejected</option>
-            </select>
-            <select value={priorityFilter} onChange={e => setPriorityFilter(e.target.value)}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Priorities</option>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="urgent">Urgent</option>
-            </select>
-            <select value={assigneeFilter} onChange={e => setAssigneeFilter(e.target.value)}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Assignees</option>
-              {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-            </select>
-            <select value={linkFilter} onChange={e => setLinkFilter(e.target.value)}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Links</option>
-              <option value="loan">Linked to Loan</option>
-              <option value="service">Linked to Service</option>
-              <option value="none">Unlinked</option>
-            </select>
-          </div>
-          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-            <label className="cursor-pointer flex-1 sm:flex-none">
-              <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
-              <span className="inline-flex items-center justify-center gap-1 px-3 py-2 border rounded-full text-sm hover:bg-muted cursor-pointer w-full sm:w-auto">
-                <Upload className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Import</span>
-              </span>
-            </label>
-            <Button variant="outline" size="sm" className="rounded-full flex-1 sm:flex-none" onClick={downloadTemplate}>
-              <Download className="w-3.5 h-3.5 sm:mr-1" />
-              <span className="hidden sm:inline">Template</span>
-            </Button>
-            <Button variant="outline" size="sm" className="rounded-full flex-1 sm:flex-none" onClick={handleExport}>
-              <Download className="w-3.5 h-3.5 sm:mr-1" />
-              <span className="hidden sm:inline">Export ({filtered.length})</span>
-            </Button>
-            <Button variant="outline" size="sm" className="rounded-full" onClick={refreshTasks}>
-              <RefreshCw className="w-3.5 h-3.5" />
-            </Button>
-            <Button size="sm" className="rounded-full w-full sm:w-auto" onClick={() => { setEditing(null); setIsModalOpen(true); }}>
-              <Plus className="w-3.5 h-3.5 mr-1" />Add Task
-            </Button>
-          </div>
-        </div>
+        <FilterToolbar
+          search={search}
+          onSearch={setSearch}
+          placeholder="Search title, description, loan or client name..."
+          chips={chips}
+          onOpenFilters={() => setFilterOpen(true)}
+          onClearAll={clearAll}
+          actions={(
+            <>
+              <label className="cursor-pointer">
+                <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
+                <span className="inline-flex items-center justify-center gap-1 px-3 h-9 border rounded-full text-sm hover:bg-muted cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Import</span>
+                </span>
+              </label>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={downloadTemplate}>
+                <Download className="w-3.5 h-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Template</span>
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={handleExport}>
+                <Download className="w-3.5 h-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Export ({totalCount})</span>
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={loadTasks} aria-label="Refresh">
+                <RefreshCw className="w-3.5 h-3.5" />
+              </Button>
+              <Button size="sm" className="rounded-full h-9" onClick={() => { setEditing(null); setIsModalOpen(true); }}>
+                <Plus className="w-3.5 h-3.5 mr-1" />Add Task
+              </Button>
+            </>
+          )}
+        />
 
+        <AdvancedFilterSheet
+          open={filterOpen}
+          onOpenChange={setFilterOpen}
+          fields={filterFields}
+          values={filters}
+          onChange={setFilter}
+          onClear={clearAll}
+          dateHint="Quick Select, month and custom range filter by the day a task was added. Use Due Date for deadlines."
+        />
         {selected.size > 0 && (
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">{selected.size} selected</span>
@@ -292,6 +352,16 @@ export default function AdminCapitalTasks() {
             </div>
           ))}
         </div>
+
+        <Pagination
+          currentPage={page}
+          totalPages={Math.max(1, Math.ceil(totalCount / PAGE_SIZE))}
+          totalCount={totalCount}
+          onPageChange={setPage}
+          loading={loadingTasks}
+          pageSize={PAGE_SIZE}
+          itemName="tasks"
+        />
       </div>
 
       {isModalOpen && (
@@ -307,6 +377,7 @@ export default function AdminCapitalTasks() {
             if (editing) await updateTask(editing.id, data);
             else await addTask(data);
             setIsModalOpen(false); setEditing(null);
+            loadTasks();
           }}
         />
       )}

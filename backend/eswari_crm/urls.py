@@ -66,6 +66,7 @@ urlpatterns = [
     path("api/", include("birthdays.urls")),  # Birthday calendar URLs
     path("api/insights/", include("analytics.urls")),  # Unified analytics (renamed from 'analytics' to avoid ad-blocker filters)
     path("api/bulk/", include("bulk_operations.urls")),  # Bulk operations
+    path("api/agent-data/", include("agent_data.urls")),  # Agent role: collected data
 
     # ═══════════════════════════════════════════════════════════════════════
     # API v1 — Versioned endpoints (mirrors /api/ for mobile app stability)
@@ -95,6 +96,7 @@ urlpatterns = [
     path("api/v1/", include("birthdays.urls")),
     path("api/v1/insights/", include("analytics.urls")),
     path("api/v1/bulk/", include("bulk_operations.urls")),
+    path("api/v1/agent-data/", include("agent_data.urls")),
 
     # ═══════════════════════════════════════════════════════════════════════
     # API Documentation (Swagger / OpenAPI)

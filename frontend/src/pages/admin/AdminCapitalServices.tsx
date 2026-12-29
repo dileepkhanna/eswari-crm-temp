@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import TopBar from '@/components/layout/TopBar';
 import { useCapital } from '@/contexts/CapitalCustomerContext';
 import { Button } from '@/components/ui/button';
 import { Plus, Trash2, Edit, RefreshCw, ClipboardList, Upload, Download, Eye } from 'lucide-react';
-import { CapitalService, capitalServiceService } from '@/services/capital.service';
+import { CapitalService, capitalFilterService, capitalServiceService } from '@/services/capital.service';
 import CapitalServiceModal from '@/components/capital/CapitalServiceModal';
 import CapitalServiceDetailsModal from '@/components/capital/CapitalServiceDetailsModal';
 import CapitalTaskModal from '@/components/capital/CapitalTaskModal';
 import { Pagination } from '@/components/common/Pagination';
+import {
+  AdvancedFilterSheet, FilterToolbar, activeParams, buildChips, useFilterValues, type FilterField,
+} from '@/components/common/AdvancedFilters';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 
@@ -33,6 +36,44 @@ const CATEGORY_COLORS: Record<string, string> = {
   ITR: 'bg-indigo-100 text-indigo-700',
 };
 
+// Category values match the backend's category filter
+const CATEGORY_OPTIONS = [
+  { value: 'gst', label: 'GST' }, { value: 'msme', label: 'MSME' },
+  { value: 'itr', label: 'Income Tax' }, { value: 'other', label: 'Other' },
+];
+// Same service types as the Add / Edit Service form
+const SERVICE_TYPE_OPTIONS = [
+  { value: 'gst_registration', label: 'GST Registration', cat: 'gst' },
+  { value: 'gst_filing_monthly', label: 'GST Filing (Monthly)', cat: 'gst' },
+  { value: 'gst_filing_quarterly', label: 'GST Filing (Quarterly)', cat: 'gst' },
+  { value: 'gst_amendment', label: 'GST Amendment', cat: 'gst' },
+  { value: 'gst_cancellation', label: 'GST Cancellation', cat: 'gst' },
+  { value: 'lut_filing', label: 'LUT Filing', cat: 'gst' },
+  { value: 'eway_bill', label: 'E-Way Bill', cat: 'gst' },
+  { value: 'gst_consultation', label: 'GST Consultation', cat: 'gst' },
+  { value: 'msme_registration', label: 'MSME Registration', cat: 'msme' },
+  { value: 'msme_certificate', label: 'MSME Certificate', cat: 'msme' },
+  { value: 'msme_amendment', label: 'MSME Amendment', cat: 'msme' },
+  { value: 'itr_filing', label: 'Income Tax Filing', cat: 'itr' },
+  { value: 'itr_notice', label: 'Income Tax Notice', cat: 'itr' },
+  { value: 'company_registration', label: 'Company Registration', cat: 'other' },
+  { value: 'trademark', label: 'Trademark Registration', cat: 'other' },
+  { value: 'other', label: 'Other', cat: 'other' },
+];
+const SERVICE_STATUS_OPTIONS = [
+  { value: 'inquiry', label: 'Inquiry' }, { value: 'documents_pending', label: 'Documents Pending' },
+  { value: 'in_progress', label: 'In Progress' }, { value: 'completed', label: 'Completed' }, { value: 'rejected', label: 'Rejected' },
+];
+const BUSINESS_TYPE_OPTIONS = [
+  { value: 'proprietor', label: 'Proprietor' }, { value: 'partnership', label: 'Partnership' }, { value: 'company', label: 'Company' },
+];
+
+// Filter values, keyed by API param name ('' = not filtered)
+const SERVICE_FILTERS = {
+  category: '', service_type: '', status: '', business_type: '', financial_year: '',
+  assigned_to: '', created_by: '', date_from: '', date_to: '',
+};
+
 export default function AdminCapitalServices() {
   const { 
     services, 
@@ -54,10 +95,10 @@ export default function AdminCapitalServices() {
     filterServices
   } = useCapital();
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [assigneeFilter, setAssigneeFilter] = useState('');
-  const [serviceTypeFilter, setServiceTypeFilter] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const { values: filters, set: setFilter, setMany: setFilters, clear: clearFilters } = useFilterValues(SERVICE_FILTERS);
+  const [financialYears, setFinancialYears] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editing, setEditing] = useState<CapitalService | null>(null);
   const [viewing, setViewing] = useState<CapitalService | null>(null);
@@ -66,20 +107,45 @@ export default function AdminCapitalServices() {
   // Use services directly from context (already filtered by backend)
   const filtered = services;
   
-  // Handle search
-  const handleSearch = (value: string) => {
-    setSearch(value);
-    searchServices(value);
+  useEffect(() => {
+    capitalFilterService.serviceOptions().then((r) => setFinancialYears(r.financial_years || [])).catch(() => { /* dropdown stays empty */ });
+  }, [servicesTotalCount]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  // Search + every filter, as sent to the server. Any change reloads page 1.
+  const query = useMemo<Record<string, string>>(() => ({ ...activeParams(filters), search: debouncedSearch }), [filters, debouncedSearch]);
+  useEffect(() => { filterServices(query); }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const isEmployee = currentUserRole === 'employee';
+  const peopleOptions = employees.map((e) => ({ value: String(e.id), label: e.name }));
+  const filterFields: FilterField[] = [
+    { key: 'category', label: 'Category', allLabel: 'All Categories', options: CATEGORY_OPTIONS },
+    {
+      key: 'service_type', label: 'Service Type', allLabel: 'All Service Types',
+      options: SERVICE_TYPE_OPTIONS.filter((o) => !filters.category || o.cat === filters.category),
+    },
+    { key: 'status', label: 'Status', allLabel: 'All Status', options: SERVICE_STATUS_OPTIONS },
+    { key: 'business_type', label: 'Business Type', allLabel: 'All Business Types', options: BUSINESS_TYPE_OPTIONS },
+    { key: 'financial_year', label: 'Financial Year', allLabel: 'All Years', options: financialYears.map((y) => ({ value: y, label: y })) },
+    // Employees only see their own services, so these two would offer nothing
+    { key: 'assigned_to', label: 'Assigned To', allLabel: 'All Assignees', options: peopleOptions, hidden: isEmployee },
+    { key: 'created_by', label: 'Added By', allLabel: 'Anyone', options: peopleOptions, hidden: isEmployee },
+  ];
+  /** A category change drops a service type that is not in the new category. */
+  const changeFilter = (key: string, value: string) => {
+    if (key === 'category') {
+      const type = SERVICE_TYPE_OPTIONS.find((o) => o.value === filters.service_type);
+      setFilters({ category: value, ...(type && value && type.cat !== value ? { service_type: '' } : {}) });
+    } else {
+      setFilter(key, value);
+    }
   };
-  
-  // Handle filter
-  const handleFilter = () => {
-    const filters: any = {};
-    if (statusFilter) filters.status = statusFilter;
-    if (serviceTypeFilter) filters.service_type = serviceTypeFilter;
-    if (assigneeFilter) filters.assigned_to = assigneeFilter;
-    filterServices(filters);
-  };
+  const chips = buildChips(filterFields, filters, changeFilter, 'Added');
+  const clearAll = () => { clearFilters(); setSearch(''); };
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -101,13 +167,8 @@ export default function AdminCapitalServices() {
   const handleExport = async () => {
     try {
       // Fetch ALL services with current filters (no pagination limit)
-      const params: any = { page_size: 10000 }; // Large number to get all records
-      
-      if (search) params.search = search;
-      if (statusFilter) params.status = statusFilter;
-      if (serviceTypeFilter) params.service_type = serviceTypeFilter;
-      if (assigneeFilter) params.assigned_to = assigneeFilter;
-      
+      const params: any = { ...query, page_size: 10000 };
+
       const res = await capitalServiceService.list(params) as any;
       const allServices = Array.isArray(res) ? res : res.results || [];
       
@@ -194,81 +255,53 @@ export default function AdminCapitalServices() {
     e.target.value = '';
   };
 
-  // Service type options grouped by category
-  const SERVICE_TYPE_OPTIONS = [
-    { value: 'gst_registration', label: 'GST Registration', cat: 'GST' },
-    { value: 'gst_filing_monthly', label: 'GST Filing (Monthly)', cat: 'GST' },
-    { value: 'gst_filing_quarterly', label: 'GST Filing (Quarterly)', cat: 'GST' },
-    { value: 'gst_amendment', label: 'GST Amendment', cat: 'GST' },
-    { value: 'gst_cancellation', label: 'GST Cancellation', cat: 'GST' },
-    { value: 'msme_registration', label: 'MSME Registration', cat: 'MSME' },
-    { value: 'msme_amendment', label: 'MSME Amendment', cat: 'MSME' },
-    { value: 'itr_filing', label: 'ITR Filing', cat: 'ITR' },
-    { value: 'itr_notice', label: 'ITR Notice', cat: 'ITR' },
-  ];
-
   return (
     <div className="min-h-screen">
       <TopBar title="Eswari Capital — Services" subtitle="GST, MSME & Income Tax services" />
       <div className="p-4 md:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-          <div className="flex flex-col sm:flex-row flex-wrap gap-2 w-full sm:w-auto">
-            <input type="text" placeholder="Search..." value={search} onChange={e => handleSearch(e.target.value)}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-48" />
-            <select value={categoryFilter} onChange={e => { setCategoryFilter(e.target.value); setServiceTypeFilter(''); }}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Categories</option>
-              <option value="GST">GST</option>
-              <option value="MSME">MSME</option>
-              <option value="ITR">Income Tax</option>
-            </select>
-            <select value={serviceTypeFilter} onChange={e => { setServiceTypeFilter(e.target.value); handleFilter(); }}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Service Types</option>
-              {SERVICE_TYPE_OPTIONS.filter(o => !categoryFilter || o.cat === categoryFilter).map(o => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </select>
-            <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); handleFilter(); }}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Status</option>
-              <option value="inquiry">Inquiry</option>
-              <option value="documents_pending">Documents Pending</option>
-              <option value="in_progress">In Progress</option>
-              <option value="completed">Completed</option>
-              <option value="rejected">Rejected</option>
-            </select>
-            <select value={assigneeFilter} onChange={e => setAssigneeFilter(e.target.value)}
-              className="px-3 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary w-full sm:w-auto">
-              <option value="">All Assignees</option>
-              {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-            </select>
-          </div>
-          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
-            <label className="cursor-pointer flex-1 sm:flex-none">
-              <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
-              <span className="inline-flex items-center justify-center gap-1 px-3 py-2 border rounded-full text-sm hover:bg-muted cursor-pointer w-full sm:w-auto">
-                <Upload className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Import</span>
-              </span>
-            </label>
-            <Button variant="outline" size="sm" className="rounded-full flex-1 sm:flex-none" onClick={downloadTemplate}>
-              <Download className="w-3.5 h-3.5 sm:mr-1" />
-              <span className="hidden sm:inline">Template</span>
-            </Button>
-            <Button variant="outline" size="sm" className="rounded-full flex-1 sm:flex-none" onClick={handleExport}>
-              <Download className="w-3.5 h-3.5 sm:mr-1" />
-              <span className="hidden sm:inline">Export ({servicesTotalCount})</span>
-            </Button>
-            <Button variant="outline" size="sm" className="rounded-full" onClick={refreshServices}>
-              <RefreshCw className="w-3.5 h-3.5" />
-            </Button>
-            <Button size="sm" className="rounded-full w-full sm:w-auto" onClick={() => { setEditing(null); setIsModalOpen(true); }}>
-              <Plus className="w-3.5 h-3.5 mr-1" />Add Service
-            </Button>
-          </div>
-        </div>
+        <FilterToolbar
+          search={search}
+          onSearch={setSearch}
+          placeholder="Search client, phone, business, PAN, GSTIN..."
+          chips={chips}
+          onOpenFilters={() => setFilterOpen(true)}
+          onClearAll={clearAll}
+          actions={(
+            <>
+              <label className="cursor-pointer">
+                <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleImport} />
+                <span className="inline-flex items-center justify-center gap-1 px-3 h-9 border rounded-full text-sm hover:bg-muted cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Import</span>
+                </span>
+              </label>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={downloadTemplate}>
+                <Download className="w-3.5 h-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Template</span>
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={handleExport}>
+                <Download className="w-3.5 h-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Export ({servicesTotalCount})</span>
+              </Button>
+              <Button variant="outline" size="sm" className="rounded-full h-9" onClick={refreshServices} aria-label="Refresh">
+                <RefreshCw className="w-3.5 h-3.5" />
+              </Button>
+              <Button size="sm" className="rounded-full h-9" onClick={() => { setEditing(null); setIsModalOpen(true); }}>
+                <Plus className="w-3.5 h-3.5 mr-1" />Add Service
+              </Button>
+            </>
+          )}
+        />
 
+        <AdvancedFilterSheet
+          open={filterOpen}
+          onOpenChange={setFilterOpen}
+          fields={filterFields}
+          values={filters}
+          onChange={changeFilter}
+          onClear={clearAll}
+          dateHint="Quick Select, month and custom range filter by the day a service was added."
+        />
         {/* Pagination - Top */}
         <Pagination
           currentPage={servicesPage}

@@ -150,9 +150,9 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         if role == 'employee' and not manager:
             # Manager is required for employees
             raise serializers.ValidationError("Manager must be assigned for employees")
-        elif role in ['admin', 'manager'] and manager:
-            # Admins and managers shouldn't have managers
-            raise serializers.ValidationError("Admins and managers cannot have managers assigned")
+        elif role in ['admin', 'manager', 'agent'] and manager:
+            # Admins, managers and agents shouldn't have managers
+            raise serializers.ValidationError("Admins, managers and agents cannot have managers assigned")
         
         # Validate manager is from same company (only if both have companies)
         if manager and company and manager.company:

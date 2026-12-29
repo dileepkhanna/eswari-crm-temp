@@ -197,9 +197,13 @@ class RegisterView(generics.CreateAPIView):
                     'error': 'HR can only create manager and employee users'
                 }, status=status.HTTP_403_FORBIDDEN)
         
-        # Auto-assign creator's company if no company provided and creator has one
         data = request.data.copy()
-        if not data.get('company') and request.user.company_id:
+        if data.get('role') == 'agent':
+            # Agents are not tied to a company, team or manager: they submit data for every company
+            for key in ('company', 'team', 'manager'):
+                data.pop(key, None)
+        elif not data.get('company') and request.user.company_id:
+            # Auto-assign creator's company if no company provided and creator has one
             data['company'] = request.user.company_id
         
         # If HR is creating the user, mark as pending approval and inactive
@@ -1388,9 +1392,12 @@ def generate_invite_view(request):
     import datetime
 
     role = request.data.get('role', 'employee')
-    if role not in ['manager', 'employee']:
-        return Response({'error': 'Role must be manager or employee'},
+    if role not in ['manager', 'employee', 'agent']:
+        return Response({'error': 'Role must be manager, employee or agent'},
                         status=status.HTTP_400_BAD_REQUEST)
+    if role == 'agent' and request.user.role != 'admin':
+        return Response({'error': 'Only admins can invite agents'},
+                        status=status.HTTP_403_FORBIDDEN)
 
     company_id = request.data.get('company')
     company = None
@@ -1402,12 +1409,16 @@ def generate_invite_view(request):
     elif request.user.company:
         company = request.user.company
 
+    # Agents are not tied to a company: they submit data for any company
+    if role == 'agent':
+        company = None
+
     # Default expiry: 7 days
     expires_hours = int(request.data.get('expires_hours', 168))
     expires_at = timezone.now() + datetime.timedelta(hours=expires_hours)
 
-    # Optional manager assignment
-    manager_id = request.data.get('manager_id')
+    # Optional manager assignment (not applicable to agents)
+    manager_id = request.data.get('manager_id') if role != 'agent' else None
     manager = None
     if manager_id:
         try:
@@ -1416,7 +1427,7 @@ def generate_invite_view(request):
             return Response({'error': 'Manager not found'}, status=status.HTTP_400_BAD_REQUEST)
 
     # Optional team assignment (for ASE Technologies)
-    team_id = request.data.get('team_id')
+    team_id = request.data.get('team_id') if role != 'agent' else None
     team = None
     if team_id:
         from teams.models import Team
@@ -1501,6 +1512,9 @@ def invite_register_view(request):
                 'emergency_contact1_name', 'emergency_contact1_phone', 'emergency_contact1_relation',
                 'emergency_contact2_name', 'emergency_contact2_phone', 'emergency_contact2_relation',
                 'designation', 'joining_date', 'email']
+    if invite.role == 'agent':
+        # Agents have no designation
+        required.remove('designation')
     missing = [f for f in required if not request.data.get(f, '').strip()]
     if missing:
         return Response({'error': f'Missing required fields: {", ".join(missing)}'},

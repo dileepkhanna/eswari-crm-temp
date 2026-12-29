@@ -595,6 +595,7 @@ export default function HRAnnouncements() {
                   <SelectItem value="hr">HR</SelectItem>
                   <SelectItem value="manager">Manager</SelectItem>
                   <SelectItem value="employee">Employee</SelectItem>
+                  <SelectItem value="agent">Agent</SelectItem>
                 </SelectContent>
               </Select>
 
@@ -740,6 +741,19 @@ export default function HRAnnouncements() {
                         className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
                       >
                         Employee
+                      </label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="role-agent"
+                        checked={formData.target_roles.includes('agent')}
+                        onCheckedChange={() => handleRoleToggle('agent')}
+                      />
+                      <label
+                        htmlFor="role-agent"
+                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+                      >
+                        Agent
                       </label>
                     </div>
                   </div>

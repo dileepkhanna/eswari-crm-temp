@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     "birthdays",      # Birthday calendar system
     "analytics",      # Unified cross-company analytics
     "bulk_operations",  # Bulk assign/update operations
+    "agent_data",     # Agent role: collected data, assigned to employees as leads
 ]
 
 MIDDLEWARE = [

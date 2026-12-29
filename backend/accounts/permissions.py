@@ -54,8 +54,8 @@ def get_accessible_user_ids(user):
         employee_ids.append(user.id)  # Include manager's own ID
         return employee_ids
     
-    elif user.role == 'employee':
-        # Employee can ONLY access their own data
+    elif user.role in ('employee', 'agent'):
+        # Employees and agents can ONLY access their own data
         return [user.id]
     
     return []

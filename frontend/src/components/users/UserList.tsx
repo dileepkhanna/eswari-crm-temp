@@ -563,9 +563,12 @@ export default function UserList(props?: UserListProps) {
     setInviteGenerating(true);
     try {
       const payload: { role: string; company?: number; manager_id?: number; team_id?: number } = { role: inviteRole };
-      if (inviteCompany) payload.company = inviteCompany as number;
-      if (inviteManager) payload.manager_id = parseInt(inviteManager);
-      if (inviteTeam) payload.team_id = parseInt(inviteTeam);
+      // Agents are not tied to a company, manager or team
+      if (inviteRole !== 'agent') {
+        if (inviteCompany) payload.company = inviteCompany as number;
+        if (inviteManager) payload.manager_id = parseInt(inviteManager);
+        if (inviteTeam) payload.team_id = parseInt(inviteTeam);
+      }
       const res: any = await apiClient.generateInvite(payload);
       const base = window.location.origin;
       setInviteLink(`${base}/register?token=${res.token}`);
@@ -692,6 +695,7 @@ export default function UserList(props?: UserListProps) {
               <SelectItem value="hr">HR</SelectItem>
               <SelectItem value="manager">Manager</SelectItem>
               <SelectItem value="employee">Employee</SelectItem>
+              <SelectItem value="agent">Agent</SelectItem>
             </SelectContent>
           </Select>
 
@@ -1047,10 +1051,13 @@ export default function UserList(props?: UserListProps) {
                   <p className="text-sm font-medium">{viewingUser.address || 'Not provided'}</p>
                 </div>
 
+                {/* Agents have no designation */}
+                {viewingUser.role !== 'agent' && (
                 <div className="space-y-1 col-span-2">
                   <Label className="text-xs text-muted-foreground">Designation</Label>
                   <p className="text-sm font-medium">{viewingUser.designation || 'Not specified'}</p>
                 </div>
+                )}
 
                 <div className="space-y-1">
                   <Label className="text-xs text-muted-foreground">Joining Date</Label>
@@ -1282,10 +1289,17 @@ export default function UserList(props?: UserListProps) {
                   <SelectContent>
                     <SelectItem value="employee">Employee</SelectItem>
                     <SelectItem value="manager">Manager</SelectItem>
+                    <SelectItem value="agent">Agent</SelectItem>
                   </SelectContent>
                 </Select>
+                {inviteRole === 'agent' && (
+                  <p className="text-xs text-muted-foreground">
+                    Agents are not tied to a company. They add data for ASE Technologies, Eswari Group and Eswari Capital.
+                  </p>
+                )}
               </div>
 
+              {inviteRole !== 'agent' && (
               <div className="space-y-2">
                 <Label>Company</Label>
                 <Select value={inviteCompany === '' ? 'none' : String(inviteCompany)} onValueChange={v => { const val = v === 'none' ? '' : Number(v); setInviteCompany(val); setInviteManager(''); setInviteTeam(''); if (val) fetchTeamsForCompany(val as number); else setInviteTeams([]); }}>
@@ -1300,8 +1314,9 @@ export default function UserList(props?: UserListProps) {
                   </SelectContent>
                 </Select>
               </div>
+              )}
 
-              {inviteTeams.length > 0 && (
+              {inviteRole !== 'agent' && inviteTeams.length > 0 && (
                 <div className="space-y-2">
                   <Label>Team <span className="text-xs text-muted-foreground">(optional)</span></Label>
                   <Select value={inviteTeam || 'none'} onValueChange={v => setInviteTeam(v === 'none' ? '' : v)}>

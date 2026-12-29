@@ -21,7 +21,7 @@ import {
   PhoneIcon,
   MegaphoneIcon,
 } from '@/components/icons';
-import { UserCircle, BarChart, Share2, FileText, Mail, TrendingUp, Target, ChevronDown, ChevronRight, Gift, Calculator } from 'lucide-react';
+import { UserCircle, BarChart, Share2, FileText, Mail, TrendingUp, Target, ChevronDown, ChevronRight, Gift, Calculator, ClipboardList, Inbox } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import { ASECustomerService } from '@/services/ase-customer.service';
 
@@ -29,7 +29,7 @@ interface NavItem {
   label: string;
   icon: React.ElementType;
   href: string;
-  roles: ('admin' | 'manager' | 'employee' | 'hr')[];
+  roles: ('admin' | 'manager' | 'employee' | 'hr' | 'agent')[];
 }
 
 interface MenuGroup {
@@ -55,9 +55,11 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
     'ASE Technologies': false,
     'Eswari Group': false,
     'Eswari Capital': false,
+    'Agent Data': false,
   });
   const [overdueCount, setOverdueCount] = useState(0);
   const [pendingUsersCount, setPendingUsersCount] = useState(0);
+  const [agentNewCount, setAgentNewCount] = useState(0);
   const navRef = useRef<HTMLElement>(null);
   
   // Auto-expand group containing current active page
@@ -70,8 +72,12 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
     // Find which group contains the active page
     let activeGroupLabel = '';
     
+    // Check Agent Data routes (admin)
+    if (currentPath.includes('/agent-data')) {
+      activeGroupLabel = 'Agent Data';
+    }
     // Check ASE Technologies routes
-    if (currentPath.includes('/ase-')) {
+    else if (currentPath.includes('/ase-')) {
       activeGroupLabel = 'ASE Technologies';
     }
     // Check Eswari Group routes  
@@ -177,6 +183,30 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
     };
   }, [user]);
 
+  // Count of agent submissions waiting for the admin
+  useEffect(() => {
+    if (!user || user.role !== 'admin') return;
+
+    const fetchAgentCount = async () => {
+      try {
+        const data = await apiClient.get('/agent-data/stats/');
+        setAgentNewCount(data?.new || 0);
+      } catch {
+        // badge is optional, ignore errors
+      }
+    };
+
+    fetchAgentCount();
+    const interval = setInterval(fetchAgentCount, 30 * 1000);
+    const handleUpdate = () => fetchAgentCount();
+    window.addEventListener('agentDataUpdated', handleUpdate);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('agentDataUpdated', handleUpdate);
+    };
+  }, [user]);
+
   // Get user's company code to determine which menu to show
   const userCompanyCode = user?.company?.code || selectedCompany?.code || '';
   const isASETechnologies = userCompanyCode === 'ASE_TECH' || userCompanyCode === 'ASE';
@@ -190,6 +220,18 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
     { label: 'Pending Users', icon: UserCircle, href: '/pending-users', roles: ['admin'] },
     { label: 'Companies', icon: BuildingIcon, href: '/companies', roles: ['admin'] },
     { label: 'Branding', icon: SettingsIcon, href: '/branding', roles: ['admin'] },
+  ];
+
+  // Agent Data (admin): data collected by agents, waiting to be assigned to employees
+  const agentDataItems: NavItem[] = [
+    { label: 'Agent Data', icon: Inbox, href: '/agent-data', roles: ['admin'] },
+  ];
+
+  // Agent panel navigation
+  const agentNavItems: NavItem[] = [
+    { label: 'Dashboard', icon: DashboardIcon, href: '', roles: ['agent'] },
+    { label: 'My Data', icon: ClipboardList, href: '/my-data', roles: ['agent'] },
+    { label: 'Announcements', icon: MegaphoneIcon, href: '/announcements', roles: ['agent'] },
   ];
 
   // Common sections (appear in both ASE and Eswari)
@@ -239,7 +281,7 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
     label: 'Settings',
     icon: SettingsIcon,
     href: '/settings',
-    roles: ['admin', 'manager', 'employee', 'hr'],
+    roles: ['admin', 'manager', 'employee', 'hr', 'agent'],
   };
 
   if (!user) return null;
@@ -250,7 +292,8 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
     'manager': '/manager',
     'employee': '/staff',  // Map employee role to staff route
     'team_lead': '/staff',  // team_lead uses same staff panel
-    'hr': '/hr'
+    'hr': '/hr',
+    'agent': '/agent'
   };
   
   // Override basePath for team members — no longer used, teams removed for ASE Tech
@@ -263,6 +306,10 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
     menuGroups = [
       { label: '', items: [...hrNavItems, settingsNavItem], collapsible: false }
     ];
+  } else if (user.role === 'agent') {
+    menuGroups = [
+      { label: '', items: [...agentNavItems, settingsNavItem], collapsible: false }
+    ];
   } else if (user.role === 'admin') {
     const dashboardItem: NavItem = { label: 'Dashboard', icon: DashboardIcon, href: '', roles: ['admin'] };
     
@@ -274,6 +321,7 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
       { label: 'Eswari Capital', items: [
         { label: 'Employees', icon: UsersIcon, href: '/capital-employees', roles: ['admin'] },
         { label: 'Calls', icon: PhoneIcon, href: '/capital-customers', roles: ['admin'] },
+        { label: 'Leads', icon: LeadsIcon, href: '/capital-leads', roles: ['admin'] },
         { label: 'Loans', icon: BarChart, href: '/capital-loans', roles: ['admin'] },
         { label: 'Services', icon: FileText, href: '/capital-services', roles: ['admin'] },
         { label: 'Tasks', icon: TasksIcon, href: '/capital-tasks', roles: ['admin'] },
@@ -281,6 +329,7 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
         { label: 'Reports', icon: ReportsIcon, href: '/capital-reports', roles: ['admin'] },
         { label: 'Activity', icon: ActivityIcon, href: '/capital-activity', roles: ['admin'] },
       ], collapsible: true, defaultOpen: true },
+      { label: 'Agent Data', items: agentDataItems, collapsible: true, defaultOpen: true },
       { label: 'System Management', items: adminOnlyItems, collapsible: true, defaultOpen: true },
       { label: '', items: [settingsNavItem], collapsible: false },
     ];
@@ -305,6 +354,7 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
     } else if (isEswariCapital) {
       companySpecific = [
         { label: 'Calls', icon: PhoneIcon, href: '/capital-customers', roles: ['admin', 'manager', 'employee'] },
+        { label: 'Leads', icon: LeadsIcon, href: '/capital-leads', roles: ['admin', 'manager', 'employee'] },
         { label: 'Loans', icon: BarChart, href: '/capital-loans', roles: ['admin', 'manager', 'employee'] },
         { label: 'Services', icon: FileText, href: '/capital-services', roles: ['admin', 'manager', 'employee'] },
         { label: 'Tasks', icon: TasksIcon, href: '/capital-tasks', roles: ['admin', 'manager', 'employee'] },
@@ -364,7 +414,7 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
       <div className="p-3 md:p-4 border-b border-sidebar-border">
         <Link to={basePath} className="flex items-center gap-3" onClick={handleNavClick}>
           {/* For employees/managers: Show company logo, for admin/hr: show global logo */}
-          {user.role !== 'admin' && user.role !== 'hr' ? (
+          {user.role !== 'admin' && user.role !== 'hr' && user.role !== 'agent' ? (
             // Employee/Manager: Show company branding
             selectedCompany?.logo_url ? (
               <img 
@@ -404,7 +454,7 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
           {!collapsed && (
             <span className="text-lg md:text-xl font-bold text-sidebar-foreground animate-fade-in">
               {/* Show company name for employees/managers, global app name for admin/hr */}
-              {user.role !== 'admin' && user.role !== 'hr'
+              {user.role !== 'admin' && user.role !== 'hr' && user.role !== 'agent'
                 ? (selectedCompany?.name || user.company?.name || 'CRM')
                 : (settings?.app_name || 'PropertyCRM')}
             </span>
@@ -418,7 +468,7 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
       <nav ref={navRef} className="flex-1 p-2 md:p-3 space-y-0.5 overflow-y-auto">
         {menuGroups.map((group, groupIndex) => {
           const filteredItems = group.items.filter(item => 
-            item.roles.includes(user.role as 'admin' | 'manager' | 'employee' | 'hr')
+            item.roles.includes(user.role as 'admin' | 'manager' | 'employee' | 'hr' | 'agent')
           );
           
           if (filteredItems.length === 0) return null;
@@ -453,6 +503,7 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
                   (item.href === '' && location.pathname === basePath);
                 const showOverdueBadge = item.href === '/ase-customers' && overdueCount > 0;
                 const showPendingBadge = item.href === '/pending-users' && pendingUsersCount > 0;
+                const showAgentBadge = item.href === '/agent-data' && agentNewCount > 0;
                 
                 return (
                   <Link
@@ -482,6 +533,14 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
                         collapsed ? "absolute -top-1 -right-1 w-4 h-4 text-[9px]" : "min-w-[18px] h-[18px] px-1 text-[10px]"
                       )}>
                         {pendingUsersCount > 99 ? '99+' : pendingUsersCount}
+                      </span>
+                    )}
+                    {showAgentBadge && (
+                      <span className={cn(
+                        "ml-auto flex items-center justify-center rounded-full bg-blue-500 text-white font-bold leading-none",
+                        collapsed ? "absolute -top-1 -right-1 w-4 h-4 text-[9px]" : "min-w-[18px] h-[18px] px-1 text-[10px]"
+                      )}>
+                        {agentNewCount > 99 ? '99+' : agentNewCount}
                       </span>
                     )}
                   </Link>

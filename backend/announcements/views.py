@@ -16,9 +16,26 @@ import json
 
 User = get_user_model()
 
+def _visible_to_agent(announcement):
+    """An agent sees an announcement only if it explicitly targets 'agent'
+    and is not limited to specific assigned employees."""
+    return 'agent' in (announcement.target_roles or []) and not announcement.assigned_employees.exists()
+
+
+class AnnouncementAccessPermission(CompanyAccessPermission):
+    """Company rules for everyone except agents, who have no company.
+    The queryset already limits agents to announcements meant for them, and they
+    cannot create, edit or delete (those actions check the user's role)."""
+
+    def has_object_permission(self, request, view, obj):
+        if request.user.role == 'agent':
+            return True
+        return super().has_object_permission(request, view, obj)
+
+
 class AnnouncementViewSet(CompanyFilterMixin, viewsets.ModelViewSet):
     serializer_class = AnnouncementSerializer
-    permission_classes = [IsAuthenticated, CompanyAccessPermission]
+    permission_classes = [IsAuthenticated, AnnouncementAccessPermission]
     
     def _send_announcement_notifications(self, announcement):
         """Send push notifications to all users who should receive this announcement"""
@@ -69,6 +86,12 @@ class AnnouncementViewSet(CompanyFilterMixin, viewsets.ModelViewSet):
                         # No companies specified = notify all users with these roles
                         recipients = list(User.objects.filter(role__in=target_roles, is_active=True))
                         logger.info(f"   Notifying roles {target_roles} globally: {len(recipients)} users")
+
+                    # Agents have no company, so company.users never includes them
+                    if 'agent' in target_roles:
+                        agents = list(User.objects.filter(role='agent', is_active=True))
+                        recipients.extend(agents)
+                        logger.info(f"   Also notifying {len(agents)} agents")
             
             # Remove duplicates
             recipients = list(set(recipients))
@@ -298,9 +321,26 @@ class AnnouncementViewSet(CompanyFilterMixin, viewsets.ModelViewSet):
             
             return base_queryset.filter(id__in=valid_ids)
         
+        if user.role == 'agent':
+            # Agents have no company, so company rules do not apply (and ?company= is ignored).
+            # They only see announcements that explicitly target the 'agent' role, so
+            # company-internal announcements with empty target roles never reach them.
+            # SQLite-compatible approach: filter in Python for JSON field queries
+            valid_ids = [
+                a.id for a in base_queryset.filter(is_active=True)
+                if _visible_to_agent(a)
+            ]
+            return base_queryset.filter(id__in=valid_ids)
+
         # Default: no access
         return Announcement.objects.none()
     
+    def _reject_agent_target_for_manager(self, serializer):
+        """Agents have no manager or company, so only admins and HR may address them."""
+        if self.request.user.role == 'manager' and 'agent' in (serializer.validated_data.get('target_roles') or []):
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({'target_roles': 'Only admins and HR can send announcements to agents.'})
+
     def perform_create(self, serializer):
         """Set the creator and enforce manager-employee assignment rules"""
         user = self.request.user
@@ -310,6 +350,8 @@ class AnnouncementViewSet(CompanyFilterMixin, viewsets.ModelViewSet):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied('Only admin, HR, and managers can create announcements.')
         
+        self._reject_agent_target_for_manager(serializer)
+
         # Get assigned employees from request data
         assigned_employee_ids = self.request.data.get('assigned_employee_ids', [])
         
@@ -365,6 +407,8 @@ class AnnouncementViewSet(CompanyFilterMixin, viewsets.ModelViewSet):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied('You can only update announcements you created.')
         
+        self._reject_agent_target_for_manager(serializer)
+
         # Managers can only assign their own employees
         if user.role == 'manager':
             assigned_employees = self.request.data.get('assigned_employee_ids', [])
@@ -491,6 +535,10 @@ class AnnouncementViewSet(CompanyFilterMixin, viewsets.ModelViewSet):
                     models.Q(company__isnull=True, companies__isnull=True)
                 ).exclude(id__in=read_announcement_ids).distinct()
         
+        elif user.role == 'agent':
+            # Agents have no company; the role check in the loop below decides visibility
+            queryset = base_queryset.filter(is_active=True).exclude(id__in=read_announcement_ids)
+
         else:  # manager or employee
             # Filter by user's company only
             # Include announcements for their company (both legacy and new) AND announcements without company (for backward compatibility)
@@ -506,8 +554,12 @@ class AnnouncementViewSet(CompanyFilterMixin, viewsets.ModelViewSet):
         for announcement in queryset:
             should_include = False
             
+            if user.role == 'agent':
+                # Only announcements that explicitly target agents
+                should_include = _visible_to_agent(announcement)
+
             # Check if user created it (for managers)
-            if user.role == 'manager' and announcement.created_by == user:
+            elif user.role == 'manager' and announcement.created_by == user:
                 should_include = True
             
             # Check target roles

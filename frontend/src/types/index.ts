@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'manager' | 'team_lead' | 'employee' | 'hr';
+export type UserRole = 'admin' | 'manager' | 'team_lead' | 'employee' | 'hr' | 'agent';
 
 export type LeadStatus = 'new' | 'hot' | 'warm' | 'cold' | 'not_interested' | 'reminder' | 'contacted' | 'qualified' | 'converted';
 
@@ -182,7 +182,7 @@ export interface Announcement {
   title: string;
   message: string;
   priority: 'low' | 'medium' | 'high';
-  targetRoles: ('admin' | 'manager' | 'employee' | 'hr')[];
+  targetRoles: ('admin' | 'manager' | 'employee' | 'hr' | 'agent')[];
   assignedEmployeeIds?: number[];
   assignedEmployeeDetails?: {
     id: number;

@@ -199,3 +199,25 @@ export const capitalServiceService = {
   delete: (id: string) => del(`${BASE}/services/${id}/`),
   bulkImport: (services: any[]) => post(`${BASE}/services/bulk_import/`, { services }),
 };
+
+// ── Filter support (counts + dropdown options) ─────────────────────────────
+function toQuery(params?: Record<string, any>) {
+  if (!params) return '';
+  const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '');
+  return entries.length ? '?' + new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString() : '';
+}
+
+export interface CapitalCallCounts {
+  total: number;
+  converted: number;
+  /** call_status -> number of calls */
+  by_status: Record<string, number>;
+}
+
+export const capitalFilterService = {
+  /** Call counts over every page of these filters. Leave out call_status / is_converted. */
+  callCounts: (params?: Record<string, any>): Promise<CapitalCallCounts> => get(`${BASE}/customers/counts/${toQuery(params)}`),
+  leadOptions: (): Promise<{ sources: string[] }> => get(`${BASE}/leads/filter_options/`),
+  loanOptions: (): Promise<{ banks: string[]; loan_types: string[] }> => get(`${BASE}/loans/filter_options/`),
+  serviceOptions: (): Promise<{ financial_years: string[] }> => get(`${BASE}/services/filter_options/`),
+};

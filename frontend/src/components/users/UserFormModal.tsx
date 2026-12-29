@@ -42,8 +42,8 @@ const createUserSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters').max(100),
   email: z.string().email('Invalid email address').min(1, 'Email is required'),
   phone: z.string().min(10, 'Phone must be at least 10 digits').max(20),
-  designation: z.string().min(1, 'Designation is required').max(100),
-  role: z.enum(['admin', 'manager', 'team_lead', 'employee', 'hr'] as const),
+  designation: z.string().max(100), // required for every role except agent (checked below)
+  role: z.enum(['admin', 'manager', 'team_lead', 'employee', 'hr', 'agent'] as const),
   company: z.number().positive('Company is required').optional(),
   managerId: z.string().optional(),
   team: z.number().positive().optional(), // Team field for ASE Technologies
@@ -76,13 +76,16 @@ const createUserSchema = z.object({
 .refine((data) => {
   if (data.role === 'team_lead' && !data.team) return false;
   return true;
-}, { message: "Team must be assigned for team leads", path: ["team"] });
+}, { message: "Team must be assigned for team leads", path: ["team"] })
+.refine((data) => data.role === 'agent' || data.designation.trim().length > 0, {
+  message: 'Designation is required', path: ['designation'],
+});
 
 const editUserSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters').max(100),
   email: z.string().email('Invalid email address').min(1, 'Email is required'),
   phone: z.string().min(10, 'Phone must be at least 10 digits').max(20),
-  designation: z.string().min(1, 'Designation is required').max(100),
+  designation: z.string().max(100), // required for every role except agent (checked below)
   joining_date: z.string().min(1, 'Joining date is required'),
   managerId: z.string().optional(),
   company: z.number().positive('Company is required').optional(),
@@ -355,7 +358,10 @@ export default function UserFormModal({
     // For manager/employee roles, company is required
     // For admin/hr roles, company can be undefined (0 means no company selected)
     let companyValue: number | undefined;
-    if (data.role === 'manager' || data.role === 'employee') {
+    if (data.role === 'agent') {
+      // Agents are not tied to a company
+      companyValue = undefined;
+    } else if (data.role === 'manager' || data.role === 'employee') {
       // Company is required for these roles
       if (!data.company || data.company === 0) {
         toast.error('Company is required for manager and employee roles');
@@ -369,9 +375,9 @@ export default function UserFormModal({
     
     const result = await onSave({
       email: data.email || '', password: data.password, name: data.name, phone: data.phone, address: '',
-      designation: data.designation || undefined, role: data.role as UserRole,
+      designation: data.role === 'agent' ? undefined : data.designation || undefined, role: data.role as UserRole,
       company: companyValue, managerId: data.managerId || undefined, joining_date: data.joining_date || undefined,
-      team: data.team || undefined, // Include team field
+      team: data.role === 'agent' ? undefined : data.team || undefined, // Include team field
       permanent_address: data.permanent_address, present_address: data.present_address,
       bank_name: data.bank_name, bank_account_number: data.bank_account_number,
       bank_ifsc: data.bank_ifsc, blood_group: data.blood_group, aadhar_number: data.aadhar_number,
@@ -390,13 +396,18 @@ export default function UserFormModal({
 
   const handleEditSubmit = async (data: EditUserFormData) => {
     if (!editUser || !onUpdate) return;
+    const isAgent = editUser.role === 'agent';
+    if (!isAgent && !data.designation.trim()) {
+      editForm.setError('designation', { message: 'Designation is required' });
+      return;
+    }
     
     const teamValue = (data.team && data.team > 0) ? data.team : 0;
     console.log('🔍 TEAM DEBUG: data.team =', data.team, 'type =', typeof data.team, '→ sending team:', teamValue);
     
     const result = await onUpdate(editUser.id, {
       name: data.name, email: data.email || undefined, phone: data.phone, address: '',
-      designation: data.designation || undefined, joining_date: data.joining_date || undefined,
+      designation: isAgent ? undefined : data.designation || undefined, joining_date: data.joining_date || undefined,
       managerId: data.managerId === 'none' ? undefined : data.managerId,
       company: data.company, 
       team: teamValue, // 0 = explicitly remove team
@@ -560,6 +571,8 @@ export default function UserFormModal({
                   )}
                 />
 
+                {/* Agents have no designation */}
+                {editUser.role !== 'agent' && (
                 <FormField
                   control={editForm.control}
                   name="designation"
@@ -573,6 +586,7 @@ export default function UserFormModal({
                     </FormItem>
                   )}
                 />
+                )}
 
                 <FormField
                   control={editForm.control}
@@ -972,6 +986,8 @@ export default function UserFormModal({
                 )}
               />
 
+              {/* Agents have no designation */}
+              {selectedRole !== 'agent' && (
               <FormField
                 control={createForm.control}
                 name="designation"
@@ -985,6 +1001,7 @@ export default function UserFormModal({
                   </FormItem>
                 )}
               />
+              )}
 
               <FormField
                 control={createForm.control}
@@ -1004,15 +1021,22 @@ export default function UserFormModal({
                         <SelectItem value="manager">Manager</SelectItem>
                         <SelectItem value="team_lead">Team Lead</SelectItem>
                         <SelectItem value="employee">Employee</SelectItem>
+                        {/* Only admins may create agents (the backend rejects it for HR) */}
+                        {user?.role === 'admin' && <SelectItem value="agent">Agent</SelectItem>}
                       </SelectContent>
                     </Select>
+                    {field.value === 'agent' && (
+                      <FormDescription>
+                        Agents are not tied to a company, team or manager. They add data for ASE Technologies, Eswari Group and Eswari Capital.
+                      </FormDescription>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}
               />
 
-              {/* Company Selection — hidden for HR (global role) */}
-              {selectedRole !== 'hr' && (
+              {/* Company Selection — hidden for HR and agents (both work across companies) */}
+              {selectedRole !== 'hr' && selectedRole !== 'agent' && (
                 <CompanyFormField
                   control={createForm.control}
                   name="company"
@@ -1026,7 +1050,7 @@ export default function UserFormModal({
               )}
 
               {/* Team Selection — show when teams are available for the selected company */}
-              {teams.length > 0 && selectedCompanyCreate && selectedCompanyCreate > 0 && (
+              {selectedRole !== 'agent' && teams.length > 0 && selectedCompanyCreate && selectedCompanyCreate > 0 && (
                 <>
                   {/* Team/Category Selection — single flat list, no confusing category filter */}
                   <FormField

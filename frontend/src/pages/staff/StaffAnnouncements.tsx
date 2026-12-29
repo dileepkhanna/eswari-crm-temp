@@ -31,7 +31,12 @@ import AnnouncementDetailModal from "@/components/announcements/AnnouncementDeta
 import AnnouncementList from "@/components/announcements/AnnouncementList";
 
 import { logger } from '@/lib/logger';
-export default function StaffAnnouncements() {
+interface StaffAnnouncementsProps {
+  /** Replaces the default "Company announcements • <company>" subtitle (used by the agent panel). */
+  subtitle?: string;
+}
+
+export default function StaffAnnouncements({ subtitle }: StaffAnnouncementsProps = {}) {
   const { announcements } = useData();
   const { selectedCompany } = useCompany();
   const [loading, setLoading] = useState(true);
@@ -167,7 +172,7 @@ export default function StaffAnnouncements() {
   if (loading) {
     return (
       <div className="min-h-screen">
-        <TopBar title="Announcements" subtitle={`Company announcements • ${selectedCompany?.name || 'Loading...'}`} />
+        <TopBar title="Announcements" subtitle={subtitle ?? `Company announcements • ${selectedCompany?.name || 'Loading...'}`} />
         <div className="p-6">
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 animate-spin text-primary" />
@@ -181,7 +186,7 @@ export default function StaffAnnouncements() {
   if (error) {
     return (
       <div className="min-h-screen">
-        <TopBar title="Announcements" subtitle={`Company announcements • ${selectedCompany?.name || 'Error'}`} />
+        <TopBar title="Announcements" subtitle={subtitle ?? `Company announcements • ${selectedCompany?.name || 'Error'}`} />
         <div className="p-6">
           <div className="glass-card rounded-2xl p-8 text-center">
             <p className="text-red-600 mb-4">{error}</p>
@@ -196,7 +201,7 @@ export default function StaffAnnouncements() {
 
   return (
     <div className="min-h-screen">
-      <TopBar title="Announcements" subtitle={`Company announcements • ${selectedCompany?.name || 'All Companies'}`} />
+      <TopBar title="Announcements" subtitle={subtitle ?? `Company announcements • ${selectedCompany?.name || 'All Companies'}`} />
       <div className="p-3 sm:p-6">
         <div className="space-y-4 sm:space-y-6">
           {/* Search Bar and Filters */}

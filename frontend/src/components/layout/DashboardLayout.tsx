@@ -52,7 +52,8 @@ export default function DashboardLayout({ requiredRole }: DashboardLayoutProps) 
         'manager': '/manager',
         'employee': '/staff',
         'team_lead': '/staff',  // team_lead uses same staff panel
-        'hr': '/hr'
+        'hr': '/hr',
+        'agent': '/agent'
       };
       const redirectPath = (user?.role ? roleRouteMap[user.role] : undefined) || '/login';
       return <Navigate to={redirectPath} replace />;

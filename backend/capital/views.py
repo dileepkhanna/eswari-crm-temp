@@ -7,7 +7,8 @@ from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Q
 from django.db import transaction, IntegrityError
 from django.utils import timezone
-from decimal import Decimal
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 from .models import CapitalCustomer, CapitalLead, CapitalTask, CapitalLoan, CapitalService
 from .serializers import CapitalCustomerSerializer, CapitalLeadSerializer, CapitalTaskSerializer, CapitalLoanSerializer, CapitalServiceSerializer
@@ -102,12 +103,104 @@ class StandardPagination(PageNumberPagination):
     max_page_size = 2000  # Maximum allowed
 
 
-class CapitalCustomerViewSet(viewsets.ModelViewSet):
+# ── List filters shared by the Capital sections ──────────────────────────────
+
+def _parse_date(value):
+    """yyyy-mm-dd -> date, or None if missing/invalid."""
+    try:
+        return datetime.strptime(str(value).strip(), '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_id(value):
+    value = str(value or '').strip()
+    return int(value) if value.isdigit() else None
+
+
+def _parse_amount(value):
+    """'5,00,000' / '500000.50' -> Decimal, or None if missing/invalid/negative."""
+    text = str(value or '').replace(',', '').strip()
+    if not text:
+        return None
+    try:
+        amount = Decimal(text)
+    except InvalidOperation:
+        return None
+    return amount if amount >= 0 else None
+
+
+def _date_range(params, from_key, to_key):
+    """Both ends of a date range, swapped if entered in reverse order."""
+    start, end = _parse_date(params.get(from_key)), _parse_date(params.get(to_key))
+    if start and end and start > end:
+        start, end = end, start
+    return start, end
+
+
+def _filter_by_day(qs, field, params, from_key='date_from', to_key='date_to'):
+    """Filter a DateTimeField by calendar day. With USE_TZ, __date uses TIME_ZONE (Asia/Kolkata)."""
+    start, end = _date_range(params, from_key, to_key)
+    if start:
+        qs = qs.filter(**{f'{field}__date__gte': start})
+    if end:
+        qs = qs.filter(**{f'{field}__date__lte': end})
+    return qs
+
+
+def _filter_by_schedule(qs, field, value):
+    """overdue / today / upcoming / none for a nullable DateTimeField (follow-up, due date)."""
+    today = timezone.localdate()
+    if value == 'overdue':
+        return qs.filter(**{f'{field}__date__lt': today})
+    if value == 'today':
+        return qs.filter(**{f'{field}__date': today})
+    if value == 'upcoming':
+        return qs.filter(**{f'{field}__date__gt': today})
+    if value == 'none':
+        return qs.filter(**{f'{field}__isnull': True})
+    return qs
+
+
+class CapitalFilterMixin:
+    """
+    Extra list filters on top of filterset_fields / search / ordering:
+      date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+      created_by          user id of whoever added the record
+    Viewsets add their own through extra_filters().
+    """
+
+    def filter_queryset(self, queryset):
+        qs = super().filter_queryset(queryset)
+        # Only list-style requests carry filter params; detail/update requests use plain lookups
+        if self.action not in ('list', 'counts'):
+            return qs
+        params = self.request.query_params
+        qs = _filter_by_day(qs, 'created_at', params)
+        created_by = _parse_id(params.get('created_by'))
+        if created_by:
+            qs = qs.filter(created_by_id=created_by)
+        return self.extra_filters(qs, params)
+
+    def extra_filters(self, qs, params):
+        return qs
+
+
+# Service types per category, matching the GST / MSME / ITR groups on the Services page
+SERVICE_CATEGORIES = {
+    'gst': ['gst_registration', 'gst_filing', 'gst_filing_monthly', 'gst_filing_quarterly', 'gst_amendment',
+            'gst_cancellation', 'lut_filing', 'eway_bill', 'gst_consultation'],
+    'msme': ['msme_registration', 'msme_certificate', 'msme_amendment'],
+    'itr': ['itr_filing', 'income_tax_filing', 'itr_notice', 'tds_filing'],
+}
+
+
+class CapitalCustomerViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
     serializer_class = CapitalCustomerSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['call_status', 'assigned_to', 'is_converted']
+    filterset_fields = ['call_status', 'interest', 'assigned_to', 'is_converted']
     search_fields = ['name', 'phone', 'email', 'company_name', 'notes']
     ordering_fields = ['created_at', 'name', 'call_status']
     ordering = ['-created_at']
@@ -117,6 +210,25 @@ class CapitalCustomerViewSet(viewsets.ModelViewSet):
             CapitalCustomer.objects.select_related('assigned_to', 'created_by', 'company'),
             self.request.user
         )
+
+    def extra_filters(self, qs, params):
+        # Day the call was made (call_date), separate from the "Added On" range
+        return _filter_by_day(qs, 'call_date', params, 'call_date_from', 'call_date_to')
+
+    @action(detail=False, methods=['get'])
+    def counts(self, request):
+        """
+        Totals for the count cards, over every page of the current filters.
+        The page leaves out call_status / is_converted so each card shows its own count.
+        """
+        from django.db.models import Count
+        qs = self.filter_queryset(self.get_queryset()).order_by()
+        by_status = {row['call_status']: row['n'] for row in qs.values('call_status').annotate(n=Count('id'))}
+        return Response({
+            'total': sum(by_status.values()),
+            'converted': qs.filter(is_converted=True).count(),
+            'by_status': by_status,
+        })
 
     def perform_create(self, serializer):
         """
@@ -198,14 +310,14 @@ class CapitalCustomerViewSet(viewsets.ModelViewSet):
         return Response({'imported': len(created)}, status=status.HTTP_201_CREATED)
 
 
-class CapitalLeadViewSet(viewsets.ModelViewSet):
+class CapitalLeadViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
     serializer_class = CapitalLeadSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['status', 'source', 'assigned_to']
     search_fields = ['name', 'phone', 'email', 'address', 'description']
-    ordering_fields = ['created_at', 'name', 'status']
+    ordering_fields = ['created_at', 'name', 'status', 'follow_up_date']
     ordering = ['-created_at']
 
     def get_queryset(self):
@@ -213,6 +325,17 @@ class CapitalLeadViewSet(viewsets.ModelViewSet):
             CapitalLead.objects.select_related('assigned_to', 'created_by', 'company'),
             self.request.user
         )
+
+    def extra_filters(self, qs, params):
+        # follow_up = overdue | today | upcoming | none
+        return _filter_by_schedule(qs, 'follow_up_date', str(params.get('follow_up', '') or '').strip())
+
+    @action(detail=False, methods=['get'])
+    def filter_options(self, request):
+        """Lead sources that exist, for the Source dropdown (source is free text)."""
+        qs = self.get_queryset().order_by()
+        sources = sorted({s for s in qs.values_list('source', flat=True) if s})
+        return Response({'sources': sources})
 
     def perform_create(self, serializer):
         """
@@ -261,13 +384,15 @@ class CapitalLeadViewSet(viewsets.ModelViewSet):
         return Response({'imported': len(created)}, status=status.HTTP_201_CREATED)
 
 
-class CapitalTaskViewSet(viewsets.ModelViewSet):
+class CapitalTaskViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
     serializer_class = CapitalTaskSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['status', 'priority', 'assigned_to']
-    search_fields = ['title', 'description']
+    # Linked loan / service names too, so search matches what the table shows
+    search_fields = ['title', 'description', 'loan__applicant_name', 'loan__phone',
+                     'service__client_name', 'service__phone']
     ordering_fields = ['created_at', 'due_date', 'priority']
     ordering = ['-created_at']
 
@@ -276,6 +401,21 @@ class CapitalTaskViewSet(viewsets.ModelViewSet):
             CapitalTask.objects.select_related('assigned_to', 'created_by', 'company', 'loan', 'service'),
             self.request.user
         )
+
+    def extra_filters(self, qs, params):
+        linked = str(params.get('linked', '') or '').strip()
+        if linked == 'loan':
+            qs = qs.filter(loan__isnull=False)
+        elif linked == 'service':
+            qs = qs.filter(service__isnull=False)
+        elif linked == 'none':
+            qs = qs.filter(loan__isnull=True, service__isnull=True)
+        # due = overdue | today | upcoming | none. Overdue means still open, so finished tasks are left out.
+        due = str(params.get('due', '') or '').strip()
+        qs = _filter_by_schedule(qs, 'due_date', due)
+        if due == 'overdue':
+            qs = qs.exclude(status__in=['completed', 'rejected'])
+        return qs
 
     def perform_create(self, serializer):
         """
@@ -321,12 +461,33 @@ class CapitalTaskViewSet(viewsets.ModelViewSet):
         return Response({'imported': len(created)}, status=status.HTTP_201_CREATED)
 
 
-class CapitalLoanViewSet(viewsets.ModelViewSet):
+class CapitalLoanViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
     serializer_class = CapitalLoanSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['status', 'loan_type', 'assigned_to']
+
+    def extra_filters(self, qs, params):
+        bank = str(params.get('bank', '') or '').strip()
+        if bank:
+            qs = qs.filter(bank_name__iexact=bank)
+        low, high = _parse_amount(params.get('amount_min')), _parse_amount(params.get('amount_max'))
+        if low is not None and high is not None and low > high:
+            low, high = high, low
+        if low is not None:
+            qs = qs.filter(loan_amount__gte=low)
+        if high is not None:
+            qs = qs.filter(loan_amount__lte=high)
+        return qs
+
+    @action(detail=False, methods=['get'])
+    def filter_options(self, request):
+        """Bank names and loan types that exist in the records this user can see (custom types included)."""
+        qs = self.get_queryset().order_by()
+        banks = sorted({b.strip() for b in qs.values_list('bank_name', flat=True) if b and b.strip()}, key=str.lower)
+        types = sorted({t for t in qs.values_list('loan_type', flat=True) if t})
+        return Response({'banks': banks, 'loan_types': types})
     search_fields = ['applicant_name', 'phone', 'email', 'bank_name']
     ordering_fields = ['created_at', 'loan_amount', 'status']
     ordering = ['-created_at']
@@ -408,13 +569,30 @@ class CapitalLoanViewSet(viewsets.ModelViewSet):
         return Response({'imported': len(created)}, status=status.HTTP_201_CREATED)
 
 
-class CapitalServiceViewSet(viewsets.ModelViewSet):
+class CapitalServiceViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
     serializer_class = CapitalServiceSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = StandardPagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['status', 'service_type', 'assigned_to']
+    filterset_fields = ['status', 'service_type', 'assigned_to', 'business_type', 'financial_year']
     search_fields = ['client_name', 'phone', 'email', 'business_name', 'pan_number', 'gstin']
+
+    def extra_filters(self, qs, params):
+        # category = gst | msme | itr | other (other = any type outside those groups)
+        category = str(params.get('category', '') or '').strip().lower()
+        if category in SERVICE_CATEGORIES:
+            qs = qs.filter(service_type__in=SERVICE_CATEGORIES[category])
+        elif category == 'other':
+            grouped = [t for types in SERVICE_CATEGORIES.values() for t in types]
+            qs = qs.exclude(service_type__in=grouped)
+        return qs
+
+    @action(detail=False, methods=['get'])
+    def filter_options(self, request):
+        """Financial years that exist in the records this user can see."""
+        qs = self.get_queryset().order_by()
+        years = sorted({y.strip() for y in qs.values_list('financial_year', flat=True) if y and y.strip()}, reverse=True)
+        return Response({'financial_years': years})
     ordering_fields = ['created_at', 'status', 'service_type']
     ordering = ['-created_at']
 

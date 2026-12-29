@@ -304,7 +304,7 @@ export default function AdminASELeads() {
       <TopBar title="ASE Leads" />
 
       <div className="p-3 md:p-6 space-y-4 md:space-y-6">
-        <AnnouncementBanner userRole={(user?.role === 'team_lead' ? 'employee' : user?.role) || 'admin'} maxDisplay={2} />
+        <AnnouncementBanner userRole={(user?.role === 'team_lead' || user?.role === 'agent' ? 'employee' : user?.role) || 'admin'} maxDisplay={2} />
 
         {/* ── Stats Cards ─────────────────────────────────────────────── */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4">

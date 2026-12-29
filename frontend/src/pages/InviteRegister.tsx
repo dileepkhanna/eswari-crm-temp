@@ -167,10 +167,13 @@ export default function InviteRegister() {
                 <Input id="confirm_password" name="confirm_password" type="password" placeholder="Repeat password" value={form.confirm_password} onChange={handleChange} required />
               </div>
             </div>
+            {/* Agents have no designation */}
+            {inviteInfo?.role !== 'agent' && (
             <div className="space-y-1">
               <Label htmlFor="designation">Designation {req}</Label>
               <Input id="designation" name="designation" placeholder="e.g. Software Engineer" value={form.designation} onChange={handleChange} required />
             </div>
+            )}
             <div className="space-y-1">
               <Label htmlFor="joining_date">Joining Date {req}</Label>
               <Input id="joining_date" name="joining_date" type="date" value={form.joining_date} onChange={handleChange} required />

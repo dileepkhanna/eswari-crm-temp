@@ -78,6 +78,7 @@ class ApiClient {
     const skipCompanyFilter = 
       ['/auth/users/', '/auth/companies/', '/auth/setup/', '/auth/login/', '/auth/register/', '/auth/profile/'].some(p => endpoint.startsWith(p)) ||
       endpoint.startsWith('/capital/') ||
+      endpoint.startsWith('/agent-data/') ||  // agent data pages choose the company themselves
       endpoint.includes('company=');
     
     // Public endpoints that must never send an Authorization header.
@@ -211,6 +212,7 @@ class ApiClient {
     const skipCompanyFilter = 
       ['/auth/users/', '/auth/companies/', '/auth/setup/', '/auth/login/', '/auth/register/', '/auth/profile/'].some(p => endpoint.startsWith(p)) ||
       endpoint.startsWith('/capital/') ||
+      endpoint.startsWith('/agent-data/') ||  // agent data pages choose the company themselves
       endpoint.includes('company=');
     const selectedCompanyStr = localStorage.getItem('selectedCompany');
     if (!skipCompanyFilter && selectedCompanyStr) {
