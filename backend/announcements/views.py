@@ -125,6 +125,9 @@ class AnnouncementViewSet(CompanyFilterMixin, viewsets.ModelViewSet):
     
     def get_queryset(self):
         """Filter announcements based on strict role-based access control"""
+        # Set only while the API docs (Swagger / Postman) are generated: there is no logged-in user then
+        if getattr(self, 'swagger_fake_view', False):
+            return Announcement.objects.none()
         user = self.request.user
         
         # Get company filter from query parameters (handle both DRF and Django requests)

@@ -258,6 +258,7 @@ SPECTACULAR_SETTINGS = {
         {'name': 'Analytics', 'description': 'Unified cross-company analytics'},
         {'name': 'HR', 'description': 'HR reports & employee management'},
         {'name': 'Notifications', 'description': 'Push notifications'},
+        {'name': 'Agent Data', 'description': 'Agent role: data collected for the three companies, assigned to employees as leads'},
     ],
 }
 

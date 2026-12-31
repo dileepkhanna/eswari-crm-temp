@@ -94,6 +94,587 @@ paths:
               schema:
                 $ref: '#/components/schemas/ActivityLog'
           description: ''
+  /api/agent-data/agents/:
+    get:
+      operationId: api_agent_data_agents_retrieve
+      description: Active agents, for the admin's filter dropdown.
+      summary: Active agents (admin only)
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Agents:
+                  value:
+                  - id: 40
+                    name: Agent One
+          description: ''
+  /api/agent-data/assign/:
+    post:
+      operationId: api_agent_data_assign_create
+      description: 'Each record becomes a lead in that employee''s company. Either
+        send `ids`, or `select_all: true` with optional `limit` and list filters (search,
+        service, created_by, date_from, date_to) to assign waiting records of the
+        employee''s company, oldest first. Records of another company are skipped.'
+      summary: Assign records to an employee (admin only)
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentDataAssignRequest'
+            examples:
+              SelectedRecords:
+                value:
+                  assigned_to: 7
+                  ids:
+                  - 12
+                  - 13
+                summary: Selected records
+              AllWaiting,Filtered:
+                value:
+                  assigned_to: 7
+                  select_all: true
+                  limit: 50
+                  service: plot
+                summary: All waiting, filtered
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AgentDataAssignRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AgentDataAssignRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Result:
+                  value:
+                    message: 2 leads assigned to Dileep Lekkala.
+                    assigned: 2
+                    skipped:
+                    - id: 14
+                      name: Sita
+                      phone: '9876500000'
+                      reason: Already processed
+          description: ''
+  /api/agent-data/bulk-delete/:
+    post:
+      operationId: api_agent_data_bulk_delete_create
+      summary: Delete records (admin only)
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentDataIdsRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AgentDataIdsRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AgentDataIdsRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Result:
+                  value:
+                    message: 3 records deleted.
+                    deleted: 3
+          description: ''
+  /api/agent-data/bulk-upload/:
+    post:
+      operationId: api_agent_data_bulk_upload_create
+      description: 'multipart/form-data with `file` (.xlsx or .csv, up to 5 MB / 5000
+        rows) and `company` (id). Columns: name, phone (required), location, notes,
+        email, services.'
+      summary: Upload an Excel / CSV file (agents only)
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AgentDataUploadRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                UploadResult:
+                  value:
+                    message: Upload complete. 18 records added.
+                    created: 18
+                    duplicates: 2
+                    invalid: 1
+                    errors:
+                    - 'Row 7: phone must be 10 to 15 digits'
+                    total_rows: 21
+                  summary: Upload result
+          description: ''
+  /api/agent-data/companies/:
+    get:
+      operationId: api_agent_data_companies_retrieve
+      description: Agents and admins. Each company lists its services (the "custom"
+        option is added by the app).
+      summary: Companies an agent can submit data for
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Companies:
+                  value:
+                  - id: 3
+                    name: ASE Technologies
+                    code: ASE
+                    services:
+                    - value: website
+                      label: Website Development
+                    - value: seo
+                      label: SEO
+                  - id: 1
+                    name: Eswari Group
+                    code: ESWARI
+                    services:
+                    - value: apartment
+                      label: Apartment
+                    - value: plot
+                      label: Plot
+          description: ''
+  /api/agent-data/employees/:
+    get:
+      operationId: api_agent_data_employees_retrieve
+      description: Employees of a company that agent data can be assigned to (admin
+        only).
+      summary: Employees a company's records can be assigned to (admin only)
+      parameters:
+      - in: query
+        name: company
+        schema:
+          type: integer
+        description: Target company id.
+        required: true
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Employees:
+                  value:
+                  - id: 7
+                    name: Dileep Lekkala
+                    role: employee
+                    label: Dileep Lekkala (Employee)
+          description: ''
+  /api/agent-data/entries/:
+    get:
+      operationId: api_agent_data_entries_retrieve
+      description: Agents get their own records; admins get every record. `counts`
+        follow the other filters (everything except stage/status), so they can label
+        the stage tabs.
+      summary: List agent data
+      parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+        description: 'Admin only: employee user id the record was assigned to.'
+      - in: query
+        name: company
+        schema:
+          type: integer
+        description: Target company id (see /agent-data/companies/).
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: 'Admin only: agent user id (see /agent-data/agents/).'
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: page
+        schema:
+          type: integer
+        description: Page number, starting at 1.
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: Rows per page, default 50, maximum 200.
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Name, location or email. Phone-looking input is matched on digits
+          (e.g. "+91 98765-43210" finds 9876543210).
+      - in: query
+        name: service
+        schema:
+          type: string
+        description: Service key from the company's `services` list, or "custom".
+      - in: query
+        name: stage
+        schema:
+          type: string
+          enum:
+          - closed
+          - done
+          - lead
+          - rejected
+          - removed
+          - task
+          - waiting
+        description: Where the record is now. Preferred over `status`.
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - assigned
+          - new
+          - rejected
+        description: Older filter, kept for compatibility. Use `stage` instead.
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                PageOfRecords:
+                  value:
+                    results:
+                    - id: 12
+                      name: Ravi Kumar
+                      phone: '9876543210'
+                      email: ''
+                      location: Vijayawada
+                      notes: Wants a 2BHK
+                      status: assigned
+                      reject_reason: ''
+                      company_id: 1
+                      company_name: Eswari Group
+                      company_code: ESWARI
+                      created_by_id: 40
+                      created_by_name: Agent One
+                      assigned_to_id: 7
+                      assigned_to_name: Dileep Lekkala
+                      assigned_by_name: Admin
+                      assigned_at: '2026-12-20T11:05:00+05:30'
+                      lead_type: lead
+                      lead_id: 311
+                      services:
+                      - apartment
+                      custom_service: ''
+                      services_display:
+                      - Apartment
+                      created_at: '2026-12-19T16:42:10+05:30'
+                      progress:
+                        stage: task
+                        label: Converted to task
+                        steps:
+                        - key: submitted
+                          label: Submitted
+                          done: true
+                          date: '2026-12-19T16:42:10+05:30'
+                          detail: ''
+                          state: done
+                        lead:
+                          status: hot
+                          status_label: Hot
+                          updated_at: '2026-12-21T10:00:00+05:30'
+                        task:
+                          status: in_progress
+                          status_label: In Progress
+                          updated_at: '2026-12-22T09:30:00+05:30'
+                        files: []
+                    count: 1
+                    page: 1
+                    total_pages: 1
+                    counts:
+                      waiting: 4
+                      lead: 2
+                      task: 1
+                      done: 1
+                      closed: 0
+                      rejected: 1
+                      removed: 0
+                      all: 9
+                      new: 4
+                      assigned: 4
+                  summary: Page of records
+          description: ''
+    post:
+      operationId: api_agent_data_entries_create
+      description: Fails with 400 if the number was already submitted for that company,
+        or is already a lead there.
+      summary: Add one record (agents only)
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentDataEntryInputRequest'
+            examples:
+              NewRecord:
+                value:
+                  name: Ravi Kumar
+                  phone: +91 98765 43210
+                  company: 1
+                  location: Vijayawada
+                  notes: Wants a 2BHK
+                  services:
+                  - apartment
+                summary: New record
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AgentDataEntryInputRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AgentDataEntryInputRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Error:
+                  value:
+                    error: The number 9876543210 was already submitted for Eswari
+                      Group.
+          description: ''
+  /api/agent-data/entries/{id}/:
+    patch:
+      operationId: api_agent_data_entries_partial_update
+      summary: Edit a record (agent, while it is still waiting)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAgentDataEntryUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAgentDataEntryUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAgentDataEntryUpdateRequest'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: api_agent_data_entries_destroy
+      summary: Delete a record (agent, while it is still waiting)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/agent-data/reject/:
+    post:
+      operationId: api_agent_data_reject_create
+      summary: Reject waiting records (admin only)
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentDataRejectRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AgentDataRejectRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AgentDataRejectRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Result:
+                  value:
+                    message: 2 records rejected.
+                    updated: 2
+          description: ''
+  /api/agent-data/stats/:
+    get:
+      operationId: api_agent_data_stats_retrieve
+      description: 'Agents: own records, with `progress` per stage. Admins: every
+        record, `progress` is null.'
+      summary: Dashboard counts
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                AgentStats:
+                  value:
+                    total: 9
+                    new: 4
+                    assigned: 4
+                    rejected: 1
+                    today: 2
+                    progress:
+                      waiting: 4
+                      lead: 2
+                      task: 1
+                      done: 1
+                      closed: 0
+                      rejected: 1
+                      removed: 0
+                    by_company:
+                    - company_id: 1
+                      company_name: Eswari Group
+                      company_code: ESWARI
+                      total: 5
+                      new: 2
+                      assigned: 3
+                      rejected: 0
+                  summary: Agent stats
+          description: ''
+  /api/agent-data/template/:
+    get:
+      operationId: api_agent_data_template_retrieve
+      summary: Download the Excel upload template
+      tags:
+      - Agent Data
+      responses:
+        '200':
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+          description: ''
   /api/allocations/:
     get:
       operationId: api_allocations_list
@@ -252,7 +833,7 @@ paths:
           description: No response body
   /api/announcements/:
     get:
-      operationId: api_announcements_retrieve
+      operationId: api_announcements_list
       description: |-
         Mixin to automatically filter querysets by company based on user role.
 
@@ -261,6 +842,25 @@ paths:
         Role-based filtering:
         - Admin and HR: Can see all companies (optionally filtered by company parameter)
         - Manager and Employee: Can only see their own company's data
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
       tags:
       - api
       security:
@@ -268,7 +868,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAnnouncementList'
+          description: ''
     post:
       operationId: api_announcements_create
       description: |-
@@ -281,15 +885,31 @@ paths:
         - Manager and Employee: Can only see their own company's data
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '201':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/announcements/{id}/:
     get:
-      operationId: api_announcements_retrieve_2
+      operationId: api_announcements_retrieve
       description: |-
         Mixin to automatically filter querysets by company based on user role.
 
@@ -302,7 +922,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
@@ -311,7 +932,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
     put:
       operationId: api_announcements_update
       description: |-
@@ -326,16 +951,33 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
     patch:
       operationId: api_announcements_partial_update
       description: |-
@@ -350,16 +992,32 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
     delete:
       operationId: api_announcements_destroy
       description: |-
@@ -374,7 +1032,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
@@ -392,16 +1051,33 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/announcements/{id}/toggle_active/:
     patch:
       operationId: api_announcements_toggle_active_partial_update
@@ -410,28 +1086,60 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/announcements/mark_all_read/:
     post:
       operationId: api_announcements_mark_all_read_create
       description: Mark all visible announcements as read for the current user
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/announcements/my_employees/:
     get:
       operationId: api_announcements_my_employees_retrieve
@@ -443,7 +1151,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/announcements/unread/:
     get:
       operationId: api_announcements_unread_retrieve
@@ -455,7 +1167,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/app-settings/:
     get:
       operationId: api_app_settings_retrieve
@@ -3508,15 +4224,58 @@ paths:
   /api/auth/login/:
     post:
       operationId: api_auth_login_create
+      description: '"email" accepts an email address or a User ID (e.g. ravi_employee_01,
+        ravi_agent_01). Send the returned "access" token as "Authorization: Bearer
+        <access>". It expires; get a new one from /api/auth/token/refresh/ with the
+        "refresh" token.'
+      summary: Log in
       tags:
-      - api
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      - {}
+      - Auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequestRequest'
+            examples:
+              Login:
+                value:
+                  email: ravi_agent_01
+                  password: your-password
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LoginRequestRequest'
+        required: true
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Success:
+                  value:
+                    user:
+                      id: 40
+                      username: ravi_agent_01
+                      first_name: Ravi
+                      last_name: Kumar
+                      role: agent
+                    refresh: <refresh token>
+                    access: <access token>
+                    company: null
+                    companies: []
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/auth/managers/:
     get:
       operationId: api_auth_managers_retrieve
@@ -4624,7 +5383,85 @@ paths:
   /api/capital/customers/:
     get:
       operationId: api_capital_customers_list
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
+      summary: List calls
       parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+      - in: query
+        name: call_date_from
+        schema:
+          type: string
+          format: date
+        description: Call made on or after this day, yyyy-mm-dd.
+      - in: query
+        name: call_date_to
+        schema:
+          type: string
+          format: date
+        description: Call made on or before this day, yyyy-mm-dd.
+      - in: query
+        name: call_status
+        schema:
+          type: string
+          enum:
+          - answered
+          - busy
+          - custom
+          - not_answered
+          - not_interested
+          - pending
+        description: |-
+          * `pending` - Pending
+          * `answered` - Answered
+          * `not_answered` - Not Answered
+          * `busy` - Busy
+          * `not_interested` - Not Interested
+          * `custom` - Custom
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: interest
+        schema:
+          type: string
+          enum:
+          - gst
+          - itr
+          - loan
+          - msme
+          - none
+        description: |-
+          * `none` - Not Decided
+          * `loan` - Loan
+          * `gst` - GST Service
+          * `msme` - MSME Service
+          * `itr` - Income Tax Filing
+      - in: query
+        name: is_converted
+        schema:
+          type: boolean
       - name: ordering
         required: false
         in: query
@@ -4637,12 +5474,11 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: page_size
-        required: false
-        in: query
-        description: Number of results to return per page.
+      - in: query
+        name: page_size
         schema:
           type: integer
+        description: Rows per page, default 100, maximum 2000.
       - name: search
         required: false
         in: query
@@ -4650,7 +5486,7 @@ paths:
         schema:
           type: string
       tags:
-      - api
+      - Capital
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -4663,6 +5499,11 @@ paths:
           description: ''
     post:
       operationId: api_capital_customers_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -4690,11 +5531,17 @@ paths:
   /api/capital/customers/{id}/:
     get:
       operationId: api_capital_customers_retrieve
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital customer.
         required: true
       tags:
       - api
@@ -4710,11 +5557,17 @@ paths:
           description: ''
     put:
       operationId: api_capital_customers_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital customer.
         required: true
       tags:
       - api
@@ -4742,11 +5595,17 @@ paths:
           description: ''
     patch:
       operationId: api_capital_customers_partial_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital customer.
         required: true
       tags:
       - api
@@ -4773,11 +5632,17 @@ paths:
           description: ''
     delete:
       operationId: api_capital_customers_destroy
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital customer.
         required: true
       tags:
       - api
@@ -4790,11 +5655,17 @@ paths:
   /api/capital/customers/{id}/convert_to_lead/:
     post:
       operationId: api_capital_customers_convert_to_lead_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital customer.
         required: true
       tags:
       - api
@@ -4823,6 +5694,11 @@ paths:
   /api/capital/customers/bulk_import/:
     post:
       operationId: api_capital_customers_bulk_import_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -4847,10 +5723,115 @@ paths:
               schema:
                 $ref: '#/components/schemas/CapitalCustomer'
           description: ''
+  /api/capital/customers/counts/:
+    get:
+      operationId: api_capital_customers_counts_retrieve
+      description: Totals over every page of the given filters (same params as the
+        list). Leave out call_status and is_converted so each card keeps its own count.
+      summary: Call counts for the count cards
+      parameters:
+      - in: query
+        name: call_date_from
+        schema:
+          type: string
+          format: date
+        description: Call made on or after this day, yyyy-mm-dd.
+      - in: query
+        name: call_date_to
+        schema:
+          type: string
+          format: date
+        description: Call made on or before this day, yyyy-mm-dd.
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: Rows per page, default 100, maximum 2000.
+      tags:
+      - Capital
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Counts:
+                  value:
+                    total: 120
+                    converted: 18
+                    by_status:
+                      pending: 70
+                      answered: 30
+                      not_answered: 12
+                      busy: 5
+                      not_interested: 3
+          description: ''
   /api/capital/leads/:
     get:
       operationId: api_capital_leads_list
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
+      summary: List leads
       parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: follow_up
+        schema:
+          type: string
+          enum:
+          - none
+          - overdue
+          - today
+          - upcoming
+        description: 'Follow-up date: overdue (before today), today, upcoming (after
+          today) or none (not set).'
       - name: ordering
         required: false
         in: query
@@ -4863,20 +5844,41 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: page_size
-        required: false
-        in: query
-        description: Number of results to return per page.
+      - in: query
+        name: page_size
         schema:
           type: integer
+        description: Rows per page, default 100, maximum 2000.
       - name: search
         required: false
         in: query
         description: A search term.
         schema:
           type: string
+      - in: query
+        name: source
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - cold
+          - hot
+          - new
+          - not_interested
+          - reminder
+          - warm
+        description: |-
+          * `new` - New
+          * `hot` - Hot
+          * `warm` - Warm
+          * `cold` - Cold
+          * `not_interested` - Not Interested
+          * `reminder` - Reminder
       tags:
-      - api
+      - Capital
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -4889,6 +5891,11 @@ paths:
           description: ''
     post:
       operationId: api_capital_leads_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -4916,11 +5923,17 @@ paths:
   /api/capital/leads/{id}/:
     get:
       operationId: api_capital_leads_retrieve
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital lead.
         required: true
       tags:
       - api
@@ -4936,11 +5949,17 @@ paths:
           description: ''
     put:
       operationId: api_capital_leads_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital lead.
         required: true
       tags:
       - api
@@ -4968,11 +5987,17 @@ paths:
           description: ''
     patch:
       operationId: api_capital_leads_partial_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital lead.
         required: true
       tags:
       - api
@@ -4999,11 +6024,17 @@ paths:
           description: ''
     delete:
       operationId: api_capital_leads_destroy
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital lead.
         required: true
       tags:
       - api
@@ -5016,6 +6047,11 @@ paths:
   /api/capital/leads/bulk_import/:
     post:
       operationId: api_capital_leads_bulk_import_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -5039,6 +6075,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CapitalLead'
+          description: ''
+  /api/capital/leads/filter_options/:
+    get:
+      operationId: api_capital_leads_filter_options_retrieve
+      description: Lead sources that exist, for the Source dropdown (source is free
+        text).
+      summary: Lead sources in use (for the Source filter)
+      tags:
+      - Capital
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Options:
+                  value:
+                    sources:
+                    - agent
+                    - customer_conversion
+                    - website
           description: ''
   /api/capital/loan-approval-stages/:
     get:
@@ -5515,7 +6577,54 @@ paths:
   /api/capital/loans/:
     get:
       operationId: api_capital_loans_list
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
+      summary: List loans
       parameters:
+      - in: query
+        name: amount_max
+        schema:
+          type: number
+        description: Loan amount at most this much. If min > max they are swapped.
+      - in: query
+        name: amount_min
+        schema:
+          type: number
+        description: Loan amount at least this much (commas allowed, e.g. 1,00,000).
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+      - in: query
+        name: bank
+        schema:
+          type: string
+        description: Bank name, exact match ignoring case (see filter_options).
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: loan_type
+        schema:
+          type: string
       - name: ordering
         required: false
         in: query
@@ -5528,20 +6637,39 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: page_size
-        required: false
-        in: query
-        description: Number of results to return per page.
+      - in: query
+        name: page_size
         schema:
           type: integer
+        description: Rows per page, default 100, maximum 2000.
       - name: search
         required: false
         in: query
         description: A search term.
         schema:
           type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - approved
+          - closed
+          - disbursed
+          - documents_pending
+          - inquiry
+          - rejected
+          - under_review
+        description: |-
+          * `inquiry` - Inquiry
+          * `documents_pending` - Documents Pending
+          * `under_review` - Under Review
+          * `approved` - Approved
+          * `disbursed` - Disbursed
+          * `rejected` - Rejected
+          * `closed` - Closed
       tags:
-      - api
+      - Capital
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -5554,6 +6682,11 @@ paths:
           description: ''
     post:
       operationId: api_capital_loans_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -5581,11 +6714,17 @@ paths:
   /api/capital/loans/{id}/:
     get:
       operationId: api_capital_loans_retrieve
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital loan.
         required: true
       tags:
       - api
@@ -5601,11 +6740,17 @@ paths:
           description: ''
     put:
       operationId: api_capital_loans_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital loan.
         required: true
       tags:
       - api
@@ -5633,11 +6778,17 @@ paths:
           description: ''
     patch:
       operationId: api_capital_loans_partial_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital loan.
         required: true
       tags:
       - api
@@ -5664,11 +6815,17 @@ paths:
           description: ''
     delete:
       operationId: api_capital_loans_destroy
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital loan.
         required: true
       tags:
       - api
@@ -5681,6 +6838,11 @@ paths:
   /api/capital/loans/bulk_import/:
     post:
       operationId: api_capital_loans_bulk_import_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -5705,10 +6867,104 @@ paths:
               schema:
                 $ref: '#/components/schemas/CapitalLoan'
           description: ''
+  /api/capital/loans/filter_options/:
+    get:
+      operationId: api_capital_loans_filter_options_retrieve
+      description: Bank names and loan types that exist in the records this user can
+        see (custom types included).
+      summary: Banks and loan types in use (for the filters)
+      tags:
+      - Capital
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Options:
+                  value:
+                    banks:
+                    - HDFC Bank
+                    - SBI
+                    loan_types:
+                    - business
+                    - home
+                    - personal
+          description: ''
   /api/capital/services/:
     get:
       operationId: api_capital_services_list
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
+      summary: List services
       parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+      - in: query
+        name: business_type
+        schema:
+          type: string
+          enum:
+          - company
+          - llp
+          - other
+          - partnership
+          - private_limited
+          - proprietor
+          - proprietorship
+          - public_limited
+        description: |-
+          * `proprietor` - Proprietor
+          * `proprietorship` - Proprietorship
+          * `partnership` - Partnership
+          * `llp` - LLP
+          * `private_limited` - Private Limited
+          * `public_limited` - Public Limited
+          * `company` - Company
+          * `other` - Other
+      - in: query
+        name: category
+        schema:
+          type: string
+          enum:
+          - gst
+          - itr
+          - msme
+          - other
+        description: Group of service types. "other" = any type outside GST / MSME
+          / ITR.
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: financial_year
+        schema:
+          type: string
       - name: ordering
         required: false
         in: query
@@ -5721,20 +6977,89 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: page_size
-        required: false
-        in: query
-        description: Number of results to return per page.
+      - in: query
+        name: page_size
         schema:
           type: integer
+        description: Rows per page, default 100, maximum 2000.
       - name: search
         required: false
         in: query
         description: A search term.
         schema:
           type: string
+      - in: query
+        name: service_type
+        schema:
+          type: string
+          enum:
+          - accounting
+          - company_registration
+          - eway_bill
+          - gst_amendment
+          - gst_cancellation
+          - gst_consultation
+          - gst_filing
+          - gst_filing_monthly
+          - gst_filing_quarterly
+          - gst_registration
+          - income_tax_filing
+          - itr_filing
+          - itr_notice
+          - lut_filing
+          - msme_amendment
+          - msme_certificate
+          - msme_registration
+          - other
+          - tds_filing
+          - trademark
+        description: |-
+          * `gst_registration` - GST Registration (New)
+          * `gst_filing` - GST Filing
+          * `gst_filing_monthly` - GST Return Filing (Monthly)
+          * `gst_filing_quarterly` - GST Return Filing (Quarterly)
+          * `gst_amendment` - GST Amendment / Update
+          * `gst_cancellation` - GST Cancellation
+          * `lut_filing` - LUT Filing (Exports)
+          * `eway_bill` - E-Way Bill Generation
+          * `gst_consultation` - GST Consultation / Advisory
+          * `msme_registration` - MSME / Udyam Registration
+          * `msme_certificate` - MSME Certificate Download
+          * `msme_amendment` - MSME Amendment
+          * `itr_filing` - Income Tax Filing
+          * `income_tax_filing` - Income Tax Filing
+          * `itr_notice` - Income Tax Notice
+          * `tds_filing` - TDS Filing
+          * `company_registration` - Company Registration
+          * `trademark` - Trademark Registration
+          * `accounting` - Accounting Services
+          * `other` - Other
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - cancelled
+          - completed
+          - documentation
+          - documents_pending
+          - in_progress
+          - inquiry
+          - on_hold
+          - processing
+          - rejected
+        description: |-
+          * `inquiry` - Inquiry
+          * `documentation` - Documentation
+          * `processing` - Processing
+          * `completed` - Completed
+          * `on_hold` - On Hold
+          * `cancelled` - Cancelled
+          * `documents_pending` - Documents Pending
+          * `in_progress` - In Progress
+          * `rejected` - Rejected
       tags:
-      - api
+      - Capital
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -5747,6 +7072,11 @@ paths:
           description: ''
     post:
       operationId: api_capital_services_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -5774,11 +7104,17 @@ paths:
   /api/capital/services/{id}/:
     get:
       operationId: api_capital_services_retrieve
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital service.
         required: true
       tags:
       - api
@@ -5794,11 +7130,17 @@ paths:
           description: ''
     put:
       operationId: api_capital_services_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital service.
         required: true
       tags:
       - api
@@ -5826,11 +7168,17 @@ paths:
           description: ''
     patch:
       operationId: api_capital_services_partial_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital service.
         required: true
       tags:
       - api
@@ -5857,11 +7205,17 @@ paths:
           description: ''
     delete:
       operationId: api_capital_services_destroy
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital service.
         required: true
       tags:
       - api
@@ -5874,6 +7228,11 @@ paths:
   /api/capital/services/bulk_import/:
     post:
       operationId: api_capital_services_bulk_import_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -5898,10 +7257,82 @@ paths:
               schema:
                 $ref: '#/components/schemas/CapitalService'
           description: ''
+  /api/capital/services/filter_options/:
+    get:
+      operationId: api_capital_services_filter_options_retrieve
+      description: Financial years that exist in the records this user can see.
+      summary: Financial years in use (for the filter)
+      tags:
+      - Capital
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Options:
+                  value:
+                    financial_years:
+                    - 2025-26
+                    - 2024-25
+          description: ''
   /api/capital/tasks/:
     get:
       operationId: api_capital_tasks_list
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
+      summary: List tasks
       parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: due
+        schema:
+          type: string
+          enum:
+          - none
+          - overdue
+          - today
+          - upcoming
+        description: 'Due date: overdue (still open tasks only), today, upcoming or
+          none (no due date).'
+      - in: query
+        name: linked
+        schema:
+          type: string
+          enum:
+          - loan
+          - none
+          - service
+        description: What the task is linked to.
       - name: ordering
         required: false
         in: query
@@ -5914,20 +7345,51 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: page_size
-        required: false
-        in: query
-        description: Number of results to return per page.
+      - in: query
+        name: page_size
         schema:
           type: integer
+        description: Rows per page, default 100, maximum 2000.
+      - in: query
+        name: priority
+        schema:
+          type: string
+          enum:
+          - high
+          - low
+          - medium
+          - urgent
+        description: |-
+          * `low` - Low
+          * `medium` - Medium
+          * `high` - High
+          * `urgent` - Urgent
       - name: search
         required: false
         in: query
         description: A search term.
         schema:
           type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - completed
+          - document_collection
+          - follow_up
+          - in_progress
+          - processing
+          - rejected
+        description: |-
+          * `in_progress` - In Progress
+          * `follow_up` - Follow Up
+          * `document_collection` - Document Collection
+          * `processing` - Processing
+          * `completed` - Completed
+          * `rejected` - Rejected
       tags:
-      - api
+      - Capital
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -5940,6 +7402,11 @@ paths:
           description: ''
     post:
       operationId: api_capital_tasks_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -5966,11 +7433,17 @@ paths:
   /api/capital/tasks/{id}/:
     get:
       operationId: api_capital_tasks_retrieve
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital task.
         required: true
       tags:
       - api
@@ -5986,11 +7459,17 @@ paths:
           description: ''
     put:
       operationId: api_capital_tasks_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital task.
         required: true
       tags:
       - api
@@ -6017,11 +7496,17 @@ paths:
           description: ''
     patch:
       operationId: api_capital_tasks_partial_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital task.
         required: true
       tags:
       - api
@@ -6048,11 +7533,17 @@ paths:
           description: ''
     delete:
       operationId: api_capital_tasks_destroy
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital task.
         required: true
       tags:
       - api
@@ -6065,6 +7556,11 @@ paths:
   /api/capital/tasks/bulk_import/:
     post:
       operationId: api_capital_tasks_bulk_import_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -9667,6 +11163,587 @@ paths:
               schema:
                 $ref: '#/components/schemas/ActivityLog'
           description: ''
+  /api/v1/agent-data/agents/:
+    get:
+      operationId: api_v1_agent_data_agents_retrieve
+      description: Active agents, for the admin's filter dropdown.
+      summary: Active agents (admin only)
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Agents:
+                  value:
+                  - id: 40
+                    name: Agent One
+          description: ''
+  /api/v1/agent-data/assign/:
+    post:
+      operationId: api_v1_agent_data_assign_create
+      description: 'Each record becomes a lead in that employee''s company. Either
+        send `ids`, or `select_all: true` with optional `limit` and list filters (search,
+        service, created_by, date_from, date_to) to assign waiting records of the
+        employee''s company, oldest first. Records of another company are skipped.'
+      summary: Assign records to an employee (admin only)
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentDataAssignRequest'
+            examples:
+              SelectedRecords:
+                value:
+                  assigned_to: 7
+                  ids:
+                  - 12
+                  - 13
+                summary: Selected records
+              AllWaiting,Filtered:
+                value:
+                  assigned_to: 7
+                  select_all: true
+                  limit: 50
+                  service: plot
+                summary: All waiting, filtered
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AgentDataAssignRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AgentDataAssignRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Result:
+                  value:
+                    message: 2 leads assigned to Dileep Lekkala.
+                    assigned: 2
+                    skipped:
+                    - id: 14
+                      name: Sita
+                      phone: '9876500000'
+                      reason: Already processed
+          description: ''
+  /api/v1/agent-data/bulk-delete/:
+    post:
+      operationId: api_v1_agent_data_bulk_delete_create
+      summary: Delete records (admin only)
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentDataIdsRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AgentDataIdsRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AgentDataIdsRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Result:
+                  value:
+                    message: 3 records deleted.
+                    deleted: 3
+          description: ''
+  /api/v1/agent-data/bulk-upload/:
+    post:
+      operationId: api_v1_agent_data_bulk_upload_create
+      description: 'multipart/form-data with `file` (.xlsx or .csv, up to 5 MB / 5000
+        rows) and `company` (id). Columns: name, phone (required), location, notes,
+        email, services.'
+      summary: Upload an Excel / CSV file (agents only)
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AgentDataUploadRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                UploadResult:
+                  value:
+                    message: Upload complete. 18 records added.
+                    created: 18
+                    duplicates: 2
+                    invalid: 1
+                    errors:
+                    - 'Row 7: phone must be 10 to 15 digits'
+                    total_rows: 21
+                  summary: Upload result
+          description: ''
+  /api/v1/agent-data/companies/:
+    get:
+      operationId: api_v1_agent_data_companies_retrieve
+      description: Agents and admins. Each company lists its services (the "custom"
+        option is added by the app).
+      summary: Companies an agent can submit data for
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Companies:
+                  value:
+                  - id: 3
+                    name: ASE Technologies
+                    code: ASE
+                    services:
+                    - value: website
+                      label: Website Development
+                    - value: seo
+                      label: SEO
+                  - id: 1
+                    name: Eswari Group
+                    code: ESWARI
+                    services:
+                    - value: apartment
+                      label: Apartment
+                    - value: plot
+                      label: Plot
+          description: ''
+  /api/v1/agent-data/employees/:
+    get:
+      operationId: api_v1_agent_data_employees_retrieve
+      description: Employees of a company that agent data can be assigned to (admin
+        only).
+      summary: Employees a company's records can be assigned to (admin only)
+      parameters:
+      - in: query
+        name: company
+        schema:
+          type: integer
+        description: Target company id.
+        required: true
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Employees:
+                  value:
+                  - id: 7
+                    name: Dileep Lekkala
+                    role: employee
+                    label: Dileep Lekkala (Employee)
+          description: ''
+  /api/v1/agent-data/entries/:
+    get:
+      operationId: api_v1_agent_data_entries_retrieve
+      description: Agents get their own records; admins get every record. `counts`
+        follow the other filters (everything except stage/status), so they can label
+        the stage tabs.
+      summary: List agent data
+      parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+        description: 'Admin only: employee user id the record was assigned to.'
+      - in: query
+        name: company
+        schema:
+          type: integer
+        description: Target company id (see /agent-data/companies/).
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: 'Admin only: agent user id (see /agent-data/agents/).'
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: page
+        schema:
+          type: integer
+        description: Page number, starting at 1.
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: Rows per page, default 50, maximum 200.
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Name, location or email. Phone-looking input is matched on digits
+          (e.g. "+91 98765-43210" finds 9876543210).
+      - in: query
+        name: service
+        schema:
+          type: string
+        description: Service key from the company's `services` list, or "custom".
+      - in: query
+        name: stage
+        schema:
+          type: string
+          enum:
+          - closed
+          - done
+          - lead
+          - rejected
+          - removed
+          - task
+          - waiting
+        description: Where the record is now. Preferred over `status`.
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - assigned
+          - new
+          - rejected
+        description: Older filter, kept for compatibility. Use `stage` instead.
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                PageOfRecords:
+                  value:
+                    results:
+                    - id: 12
+                      name: Ravi Kumar
+                      phone: '9876543210'
+                      email: ''
+                      location: Vijayawada
+                      notes: Wants a 2BHK
+                      status: assigned
+                      reject_reason: ''
+                      company_id: 1
+                      company_name: Eswari Group
+                      company_code: ESWARI
+                      created_by_id: 40
+                      created_by_name: Agent One
+                      assigned_to_id: 7
+                      assigned_to_name: Dileep Lekkala
+                      assigned_by_name: Admin
+                      assigned_at: '2026-12-20T11:05:00+05:30'
+                      lead_type: lead
+                      lead_id: 311
+                      services:
+                      - apartment
+                      custom_service: ''
+                      services_display:
+                      - Apartment
+                      created_at: '2026-12-19T16:42:10+05:30'
+                      progress:
+                        stage: task
+                        label: Converted to task
+                        steps:
+                        - key: submitted
+                          label: Submitted
+                          done: true
+                          date: '2026-12-19T16:42:10+05:30'
+                          detail: ''
+                          state: done
+                        lead:
+                          status: hot
+                          status_label: Hot
+                          updated_at: '2026-12-21T10:00:00+05:30'
+                        task:
+                          status: in_progress
+                          status_label: In Progress
+                          updated_at: '2026-12-22T09:30:00+05:30'
+                        files: []
+                    count: 1
+                    page: 1
+                    total_pages: 1
+                    counts:
+                      waiting: 4
+                      lead: 2
+                      task: 1
+                      done: 1
+                      closed: 0
+                      rejected: 1
+                      removed: 0
+                      all: 9
+                      new: 4
+                      assigned: 4
+                  summary: Page of records
+          description: ''
+    post:
+      operationId: api_v1_agent_data_entries_create
+      description: Fails with 400 if the number was already submitted for that company,
+        or is already a lead there.
+      summary: Add one record (agents only)
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentDataEntryInputRequest'
+            examples:
+              NewRecord:
+                value:
+                  name: Ravi Kumar
+                  phone: +91 98765 43210
+                  company: 1
+                  location: Vijayawada
+                  notes: Wants a 2BHK
+                  services:
+                  - apartment
+                summary: New record
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AgentDataEntryInputRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AgentDataEntryInputRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Error:
+                  value:
+                    error: The number 9876543210 was already submitted for Eswari
+                      Group.
+          description: ''
+  /api/v1/agent-data/entries/{id}/:
+    patch:
+      operationId: api_v1_agent_data_entries_partial_update
+      summary: Edit a record (agent, while it is still waiting)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAgentDataEntryUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAgentDataEntryUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAgentDataEntryUpdateRequest'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    delete:
+      operationId: api_v1_agent_data_entries_destroy
+      summary: Delete a record (agent, while it is still waiting)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/agent-data/reject/:
+    post:
+      operationId: api_v1_agent_data_reject_create
+      summary: Reject waiting records (admin only)
+      tags:
+      - Agent Data
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentDataRejectRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AgentDataRejectRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AgentDataRejectRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Result:
+                  value:
+                    message: 2 records rejected.
+                    updated: 2
+          description: ''
+  /api/v1/agent-data/stats/:
+    get:
+      operationId: api_v1_agent_data_stats_retrieve
+      description: 'Agents: own records, with `progress` per stage. Admins: every
+        record, `progress` is null.'
+      summary: Dashboard counts
+      tags:
+      - Agent Data
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                AgentStats:
+                  value:
+                    total: 9
+                    new: 4
+                    assigned: 4
+                    rejected: 1
+                    today: 2
+                    progress:
+                      waiting: 4
+                      lead: 2
+                      task: 1
+                      done: 1
+                      closed: 0
+                      rejected: 1
+                      removed: 0
+                    by_company:
+                    - company_id: 1
+                      company_name: Eswari Group
+                      company_code: ESWARI
+                      total: 5
+                      new: 2
+                      assigned: 3
+                      rejected: 0
+                  summary: Agent stats
+          description: ''
+  /api/v1/agent-data/template/:
+    get:
+      operationId: api_v1_agent_data_template_retrieve
+      summary: Download the Excel upload template
+      tags:
+      - Agent Data
+      responses:
+        '200':
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+          description: ''
   /api/v1/allocations/:
     get:
       operationId: api_v1_allocations_list
@@ -9825,7 +11902,7 @@ paths:
           description: No response body
   /api/v1/announcements/:
     get:
-      operationId: api_v1_announcements_retrieve
+      operationId: api_v1_announcements_list
       description: |-
         Mixin to automatically filter querysets by company based on user role.
 
@@ -9834,6 +11911,25 @@ paths:
         Role-based filtering:
         - Admin and HR: Can see all companies (optionally filtered by company parameter)
         - Manager and Employee: Can only see their own company's data
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
       tags:
       - api
       security:
@@ -9841,7 +11937,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAnnouncementList'
+          description: ''
     post:
       operationId: api_v1_announcements_create
       description: |-
@@ -9854,15 +11954,31 @@ paths:
         - Manager and Employee: Can only see their own company's data
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '201':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/v1/announcements/{id}/:
     get:
-      operationId: api_v1_announcements_retrieve_2
+      operationId: api_v1_announcements_retrieve
       description: |-
         Mixin to automatically filter querysets by company based on user role.
 
@@ -9875,7 +11991,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
@@ -9884,7 +12001,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
     put:
       operationId: api_v1_announcements_update
       description: |-
@@ -9899,16 +12020,33 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
     patch:
       operationId: api_v1_announcements_partial_update
       description: |-
@@ -9923,16 +12061,32 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
     delete:
       operationId: api_v1_announcements_destroy
       description: |-
@@ -9947,7 +12101,8 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
@@ -9965,16 +12120,33 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/v1/announcements/{id}/toggle_active/:
     patch:
       operationId: api_v1_announcements_toggle_active_partial_update
@@ -9983,28 +12155,60 @@ paths:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this announcement.
         required: true
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAnnouncementRequest'
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/v1/announcements/mark_all_read/:
     post:
       operationId: api_v1_announcements_mark_all_read_create
       description: Mark all visible announcements as read for the current user
       tags:
       - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AnnouncementRequest'
+        required: true
       security:
       - jwtAuth: []
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/v1/announcements/my_employees/:
     get:
       operationId: api_v1_announcements_my_employees_retrieve
@@ -10016,7 +12220,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/v1/announcements/unread/:
     get:
       operationId: api_v1_announcements_unread_retrieve
@@ -10028,7 +12236,11 @@ paths:
       - cookieAuth: []
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Announcement'
+          description: ''
   /api/v1/app-settings/:
     get:
       operationId: api_v1_app_settings_retrieve
@@ -13081,15 +15293,58 @@ paths:
   /api/v1/auth/login/:
     post:
       operationId: api_v1_auth_login_create
+      description: '"email" accepts an email address or a User ID (e.g. ravi_employee_01,
+        ravi_agent_01). Send the returned "access" token as "Authorization: Bearer
+        <access>". It expires; get a new one from /api/auth/token/refresh/ with the
+        "refresh" token.'
+      summary: Log in
       tags:
-      - api
-      security:
-      - jwtAuth: []
-      - cookieAuth: []
-      - {}
+      - Auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequestRequest'
+            examples:
+              Login:
+                value:
+                  email: ravi_agent_01
+                  password: your-password
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LoginRequestRequest'
+        required: true
       responses:
         '200':
-          description: No response body
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Success:
+                  value:
+                    user:
+                      id: 40
+                      username: ravi_agent_01
+                      first_name: Ravi
+                      last_name: Kumar
+                      role: agent
+                    refresh: <refresh token>
+                    access: <access token>
+                    company: null
+                    companies: []
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/auth/managers/:
     get:
       operationId: api_v1_auth_managers_retrieve
@@ -14197,7 +16452,85 @@ paths:
   /api/v1/capital/customers/:
     get:
       operationId: api_v1_capital_customers_list
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
+      summary: List calls
       parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+      - in: query
+        name: call_date_from
+        schema:
+          type: string
+          format: date
+        description: Call made on or after this day, yyyy-mm-dd.
+      - in: query
+        name: call_date_to
+        schema:
+          type: string
+          format: date
+        description: Call made on or before this day, yyyy-mm-dd.
+      - in: query
+        name: call_status
+        schema:
+          type: string
+          enum:
+          - answered
+          - busy
+          - custom
+          - not_answered
+          - not_interested
+          - pending
+        description: |-
+          * `pending` - Pending
+          * `answered` - Answered
+          * `not_answered` - Not Answered
+          * `busy` - Busy
+          * `not_interested` - Not Interested
+          * `custom` - Custom
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: interest
+        schema:
+          type: string
+          enum:
+          - gst
+          - itr
+          - loan
+          - msme
+          - none
+        description: |-
+          * `none` - Not Decided
+          * `loan` - Loan
+          * `gst` - GST Service
+          * `msme` - MSME Service
+          * `itr` - Income Tax Filing
+      - in: query
+        name: is_converted
+        schema:
+          type: boolean
       - name: ordering
         required: false
         in: query
@@ -14210,12 +16543,11 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: page_size
-        required: false
-        in: query
-        description: Number of results to return per page.
+      - in: query
+        name: page_size
         schema:
           type: integer
+        description: Rows per page, default 100, maximum 2000.
       - name: search
         required: false
         in: query
@@ -14223,7 +16555,7 @@ paths:
         schema:
           type: string
       tags:
-      - api
+      - Capital
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -14236,6 +16568,11 @@ paths:
           description: ''
     post:
       operationId: api_v1_capital_customers_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -14263,11 +16600,17 @@ paths:
   /api/v1/capital/customers/{id}/:
     get:
       operationId: api_v1_capital_customers_retrieve
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital customer.
         required: true
       tags:
       - api
@@ -14283,11 +16626,17 @@ paths:
           description: ''
     put:
       operationId: api_v1_capital_customers_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital customer.
         required: true
       tags:
       - api
@@ -14315,11 +16664,17 @@ paths:
           description: ''
     patch:
       operationId: api_v1_capital_customers_partial_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital customer.
         required: true
       tags:
       - api
@@ -14346,11 +16701,17 @@ paths:
           description: ''
     delete:
       operationId: api_v1_capital_customers_destroy
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital customer.
         required: true
       tags:
       - api
@@ -14363,11 +16724,17 @@ paths:
   /api/v1/capital/customers/{id}/convert_to_lead/:
     post:
       operationId: api_v1_capital_customers_convert_to_lead_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital customer.
         required: true
       tags:
       - api
@@ -14396,6 +16763,11 @@ paths:
   /api/v1/capital/customers/bulk_import/:
     post:
       operationId: api_v1_capital_customers_bulk_import_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -14420,10 +16792,115 @@ paths:
               schema:
                 $ref: '#/components/schemas/CapitalCustomer'
           description: ''
+  /api/v1/capital/customers/counts/:
+    get:
+      operationId: api_v1_capital_customers_counts_retrieve
+      description: Totals over every page of the given filters (same params as the
+        list). Leave out call_status and is_converted so each card keeps its own count.
+      summary: Call counts for the count cards
+      parameters:
+      - in: query
+        name: call_date_from
+        schema:
+          type: string
+          format: date
+        description: Call made on or after this day, yyyy-mm-dd.
+      - in: query
+        name: call_date_to
+        schema:
+          type: string
+          format: date
+        description: Call made on or before this day, yyyy-mm-dd.
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: Rows per page, default 100, maximum 2000.
+      tags:
+      - Capital
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Counts:
+                  value:
+                    total: 120
+                    converted: 18
+                    by_status:
+                      pending: 70
+                      answered: 30
+                      not_answered: 12
+                      busy: 5
+                      not_interested: 3
+          description: ''
   /api/v1/capital/leads/:
     get:
       operationId: api_v1_capital_leads_list
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
+      summary: List leads
       parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: follow_up
+        schema:
+          type: string
+          enum:
+          - none
+          - overdue
+          - today
+          - upcoming
+        description: 'Follow-up date: overdue (before today), today, upcoming (after
+          today) or none (not set).'
       - name: ordering
         required: false
         in: query
@@ -14436,20 +16913,41 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: page_size
-        required: false
-        in: query
-        description: Number of results to return per page.
+      - in: query
+        name: page_size
         schema:
           type: integer
+        description: Rows per page, default 100, maximum 2000.
       - name: search
         required: false
         in: query
         description: A search term.
         schema:
           type: string
+      - in: query
+        name: source
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - cold
+          - hot
+          - new
+          - not_interested
+          - reminder
+          - warm
+        description: |-
+          * `new` - New
+          * `hot` - Hot
+          * `warm` - Warm
+          * `cold` - Cold
+          * `not_interested` - Not Interested
+          * `reminder` - Reminder
       tags:
-      - api
+      - Capital
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -14462,6 +16960,11 @@ paths:
           description: ''
     post:
       operationId: api_v1_capital_leads_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -14489,11 +16992,17 @@ paths:
   /api/v1/capital/leads/{id}/:
     get:
       operationId: api_v1_capital_leads_retrieve
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital lead.
         required: true
       tags:
       - api
@@ -14509,11 +17018,17 @@ paths:
           description: ''
     put:
       operationId: api_v1_capital_leads_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital lead.
         required: true
       tags:
       - api
@@ -14541,11 +17056,17 @@ paths:
           description: ''
     patch:
       operationId: api_v1_capital_leads_partial_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital lead.
         required: true
       tags:
       - api
@@ -14572,11 +17093,17 @@ paths:
           description: ''
     delete:
       operationId: api_v1_capital_leads_destroy
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital lead.
         required: true
       tags:
       - api
@@ -14589,6 +17116,11 @@ paths:
   /api/v1/capital/leads/bulk_import/:
     post:
       operationId: api_v1_capital_leads_bulk_import_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -14612,6 +17144,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CapitalLead'
+          description: ''
+  /api/v1/capital/leads/filter_options/:
+    get:
+      operationId: api_v1_capital_leads_filter_options_retrieve
+      description: Lead sources that exist, for the Source dropdown (source is free
+        text).
+      summary: Lead sources in use (for the Source filter)
+      tags:
+      - Capital
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Options:
+                  value:
+                    sources:
+                    - agent
+                    - customer_conversion
+                    - website
           description: ''
   /api/v1/capital/loan-approval-stages/:
     get:
@@ -15088,7 +17646,54 @@ paths:
   /api/v1/capital/loans/:
     get:
       operationId: api_v1_capital_loans_list
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
+      summary: List loans
       parameters:
+      - in: query
+        name: amount_max
+        schema:
+          type: number
+        description: Loan amount at most this much. If min > max they are swapped.
+      - in: query
+        name: amount_min
+        schema:
+          type: number
+        description: Loan amount at least this much (commas allowed, e.g. 1,00,000).
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+      - in: query
+        name: bank
+        schema:
+          type: string
+        description: Bank name, exact match ignoring case (see filter_options).
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: loan_type
+        schema:
+          type: string
       - name: ordering
         required: false
         in: query
@@ -15101,20 +17706,39 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: page_size
-        required: false
-        in: query
-        description: Number of results to return per page.
+      - in: query
+        name: page_size
         schema:
           type: integer
+        description: Rows per page, default 100, maximum 2000.
       - name: search
         required: false
         in: query
         description: A search term.
         schema:
           type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - approved
+          - closed
+          - disbursed
+          - documents_pending
+          - inquiry
+          - rejected
+          - under_review
+        description: |-
+          * `inquiry` - Inquiry
+          * `documents_pending` - Documents Pending
+          * `under_review` - Under Review
+          * `approved` - Approved
+          * `disbursed` - Disbursed
+          * `rejected` - Rejected
+          * `closed` - Closed
       tags:
-      - api
+      - Capital
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -15127,6 +17751,11 @@ paths:
           description: ''
     post:
       operationId: api_v1_capital_loans_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -15154,11 +17783,17 @@ paths:
   /api/v1/capital/loans/{id}/:
     get:
       operationId: api_v1_capital_loans_retrieve
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital loan.
         required: true
       tags:
       - api
@@ -15174,11 +17809,17 @@ paths:
           description: ''
     put:
       operationId: api_v1_capital_loans_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital loan.
         required: true
       tags:
       - api
@@ -15206,11 +17847,17 @@ paths:
           description: ''
     patch:
       operationId: api_v1_capital_loans_partial_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital loan.
         required: true
       tags:
       - api
@@ -15237,11 +17884,17 @@ paths:
           description: ''
     delete:
       operationId: api_v1_capital_loans_destroy
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital loan.
         required: true
       tags:
       - api
@@ -15254,6 +17907,11 @@ paths:
   /api/v1/capital/loans/bulk_import/:
     post:
       operationId: api_v1_capital_loans_bulk_import_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -15278,10 +17936,104 @@ paths:
               schema:
                 $ref: '#/components/schemas/CapitalLoan'
           description: ''
+  /api/v1/capital/loans/filter_options/:
+    get:
+      operationId: api_v1_capital_loans_filter_options_retrieve
+      description: Bank names and loan types that exist in the records this user can
+        see (custom types included).
+      summary: Banks and loan types in use (for the filters)
+      tags:
+      - Capital
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Options:
+                  value:
+                    banks:
+                    - HDFC Bank
+                    - SBI
+                    loan_types:
+                    - business
+                    - home
+                    - personal
+          description: ''
   /api/v1/capital/services/:
     get:
       operationId: api_v1_capital_services_list
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
+      summary: List services
       parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+      - in: query
+        name: business_type
+        schema:
+          type: string
+          enum:
+          - company
+          - llp
+          - other
+          - partnership
+          - private_limited
+          - proprietor
+          - proprietorship
+          - public_limited
+        description: |-
+          * `proprietor` - Proprietor
+          * `proprietorship` - Proprietorship
+          * `partnership` - Partnership
+          * `llp` - LLP
+          * `private_limited` - Private Limited
+          * `public_limited` - Public Limited
+          * `company` - Company
+          * `other` - Other
+      - in: query
+        name: category
+        schema:
+          type: string
+          enum:
+          - gst
+          - itr
+          - msme
+          - other
+        description: Group of service types. "other" = any type outside GST / MSME
+          / ITR.
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: financial_year
+        schema:
+          type: string
       - name: ordering
         required: false
         in: query
@@ -15294,20 +18046,89 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: page_size
-        required: false
-        in: query
-        description: Number of results to return per page.
+      - in: query
+        name: page_size
         schema:
           type: integer
+        description: Rows per page, default 100, maximum 2000.
       - name: search
         required: false
         in: query
         description: A search term.
         schema:
           type: string
+      - in: query
+        name: service_type
+        schema:
+          type: string
+          enum:
+          - accounting
+          - company_registration
+          - eway_bill
+          - gst_amendment
+          - gst_cancellation
+          - gst_consultation
+          - gst_filing
+          - gst_filing_monthly
+          - gst_filing_quarterly
+          - gst_registration
+          - income_tax_filing
+          - itr_filing
+          - itr_notice
+          - lut_filing
+          - msme_amendment
+          - msme_certificate
+          - msme_registration
+          - other
+          - tds_filing
+          - trademark
+        description: |-
+          * `gst_registration` - GST Registration (New)
+          * `gst_filing` - GST Filing
+          * `gst_filing_monthly` - GST Return Filing (Monthly)
+          * `gst_filing_quarterly` - GST Return Filing (Quarterly)
+          * `gst_amendment` - GST Amendment / Update
+          * `gst_cancellation` - GST Cancellation
+          * `lut_filing` - LUT Filing (Exports)
+          * `eway_bill` - E-Way Bill Generation
+          * `gst_consultation` - GST Consultation / Advisory
+          * `msme_registration` - MSME / Udyam Registration
+          * `msme_certificate` - MSME Certificate Download
+          * `msme_amendment` - MSME Amendment
+          * `itr_filing` - Income Tax Filing
+          * `income_tax_filing` - Income Tax Filing
+          * `itr_notice` - Income Tax Notice
+          * `tds_filing` - TDS Filing
+          * `company_registration` - Company Registration
+          * `trademark` - Trademark Registration
+          * `accounting` - Accounting Services
+          * `other` - Other
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - cancelled
+          - completed
+          - documentation
+          - documents_pending
+          - in_progress
+          - inquiry
+          - on_hold
+          - processing
+          - rejected
+        description: |-
+          * `inquiry` - Inquiry
+          * `documentation` - Documentation
+          * `processing` - Processing
+          * `completed` - Completed
+          * `on_hold` - On Hold
+          * `cancelled` - Cancelled
+          * `documents_pending` - Documents Pending
+          * `in_progress` - In Progress
+          * `rejected` - Rejected
       tags:
-      - api
+      - Capital
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -15320,6 +18141,11 @@ paths:
           description: ''
     post:
       operationId: api_v1_capital_services_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -15347,11 +18173,17 @@ paths:
   /api/v1/capital/services/{id}/:
     get:
       operationId: api_v1_capital_services_retrieve
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital service.
         required: true
       tags:
       - api
@@ -15367,11 +18199,17 @@ paths:
           description: ''
     put:
       operationId: api_v1_capital_services_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital service.
         required: true
       tags:
       - api
@@ -15399,11 +18237,17 @@ paths:
           description: ''
     patch:
       operationId: api_v1_capital_services_partial_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital service.
         required: true
       tags:
       - api
@@ -15430,11 +18274,17 @@ paths:
           description: ''
     delete:
       operationId: api_v1_capital_services_destroy
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital service.
         required: true
       tags:
       - api
@@ -15447,6 +18297,11 @@ paths:
   /api/v1/capital/services/bulk_import/:
     post:
       operationId: api_v1_capital_services_bulk_import_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -15471,10 +18326,82 @@ paths:
               schema:
                 $ref: '#/components/schemas/CapitalService'
           description: ''
+  /api/v1/capital/services/filter_options/:
+    get:
+      operationId: api_v1_capital_services_filter_options_retrieve
+      description: Financial years that exist in the records this user can see.
+      summary: Financial years in use (for the filter)
+      tags:
+      - Capital
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+              examples:
+                Options:
+                  value:
+                    financial_years:
+                    - 2025-26
+                    - 2024-25
+          description: ''
   /api/v1/capital/tasks/:
     get:
       operationId: api_v1_capital_tasks_list
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
+      summary: List tasks
       parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: integer
+      - in: query
+        name: created_by
+        schema:
+          type: integer
+        description: User id of whoever added the record.
+      - in: query
+        name: date_from
+        schema:
+          type: string
+          format: date
+        description: Added on or after this day, yyyy-mm-dd (India time). A reversed
+          range is swapped.
+      - in: query
+        name: date_to
+        schema:
+          type: string
+          format: date
+        description: Added on or before this day, yyyy-mm-dd (India time).
+      - in: query
+        name: due
+        schema:
+          type: string
+          enum:
+          - none
+          - overdue
+          - today
+          - upcoming
+        description: 'Due date: overdue (still open tasks only), today, upcoming or
+          none (no due date).'
+      - in: query
+        name: linked
+        schema:
+          type: string
+          enum:
+          - loan
+          - none
+          - service
+        description: What the task is linked to.
       - name: ordering
         required: false
         in: query
@@ -15487,20 +18414,51 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
-      - name: page_size
-        required: false
-        in: query
-        description: Number of results to return per page.
+      - in: query
+        name: page_size
         schema:
           type: integer
+        description: Rows per page, default 100, maximum 2000.
+      - in: query
+        name: priority
+        schema:
+          type: string
+          enum:
+          - high
+          - low
+          - medium
+          - urgent
+        description: |-
+          * `low` - Low
+          * `medium` - Medium
+          * `high` - High
+          * `urgent` - Urgent
       - name: search
         required: false
         in: query
         description: A search term.
         schema:
           type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - completed
+          - document_collection
+          - follow_up
+          - in_progress
+          - processing
+          - rejected
+        description: |-
+          * `in_progress` - In Progress
+          * `follow_up` - Follow Up
+          * `document_collection` - Document Collection
+          * `processing` - Processing
+          * `completed` - Completed
+          * `rejected` - Rejected
       tags:
-      - api
+      - Capital
       security:
       - jwtAuth: []
       - cookieAuth: []
@@ -15513,6 +18471,11 @@ paths:
           description: ''
     post:
       operationId: api_v1_capital_tasks_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -15539,11 +18502,17 @@ paths:
   /api/v1/capital/tasks/{id}/:
     get:
       operationId: api_v1_capital_tasks_retrieve
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital task.
         required: true
       tags:
       - api
@@ -15559,11 +18528,17 @@ paths:
           description: ''
     put:
       operationId: api_v1_capital_tasks_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital task.
         required: true
       tags:
       - api
@@ -15590,11 +18565,17 @@ paths:
           description: ''
     patch:
       operationId: api_v1_capital_tasks_partial_update
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital task.
         required: true
       tags:
       - api
@@ -15621,11 +18602,17 @@ paths:
           description: ''
     delete:
       operationId: api_v1_capital_tasks_destroy
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       parameters:
       - in: path
         name: id
         schema:
-          type: string
+          type: integer
+        description: A unique integer value identifying this capital task.
         required: true
       tags:
       - api
@@ -15638,6 +18625,11 @@ paths:
   /api/v1/capital/tasks/bulk_import/:
     post:
       operationId: api_v1_capital_tasks_bulk_import_create
+      description: |-
+        Extra list filters on top of filterset_fields / search / ordering:
+          date_from, date_to  day the record was added (created_at, local time); reversed range is swapped
+          created_by          user id of whoever added the record
+        Viewsets add their own through extra_filters().
       tags:
       - api
       requestBody:
@@ -19582,7 +22574,7 @@ components:
           maxLength: 100
         priority:
           allOf:
-          - $ref: '#/components/schemas/PriorityEnum'
+          - $ref: '#/components/schemas/Priority14aEnum'
           description: |-
             Priority level
 
@@ -19968,7 +22960,7 @@ components:
           maxLength: 100
         priority:
           allOf:
-          - $ref: '#/components/schemas/PriorityEnum'
+          - $ref: '#/components/schemas/Priority14aEnum'
           description: |-
             Priority level
 
@@ -20309,7 +23301,7 @@ components:
           maxLength: 100
         priority:
           allOf:
-          - $ref: '#/components/schemas/PriorityEnum'
+          - $ref: '#/components/schemas/Priority14aEnum'
           description: |-
             Priority level
 
@@ -20576,6 +23568,255 @@ components:
       - company
       - details
       - module
+    AgentDataAssignRequest:
+      type: object
+      properties:
+        assigned_to:
+          type: integer
+          description: Employee user id.
+        ids:
+          type: array
+          items:
+            type: integer
+        select_all:
+          type: boolean
+        limit:
+          type: integer
+          description: With select_all; at most 2000.
+        search:
+          type: string
+          minLength: 1
+        service:
+          type: string
+          minLength: 1
+        created_by:
+          type: integer
+        date_from:
+          type: string
+          format: date
+        date_to:
+          type: string
+          format: date
+      required:
+      - assigned_to
+    AgentDataEntryInputRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Required. Up to 100 characters.
+        phone:
+          type: string
+          minLength: 1
+          description: Required. 10 to 15 digits; spaces, dashes and +91 are removed.
+        company:
+          type: integer
+          description: 'Required on create: target company id.'
+        email:
+          type: string
+          format: email
+          minLength: 1
+        location:
+          type: string
+          minLength: 1
+        notes:
+          type: string
+          minLength: 1
+        services:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          description: Service keys from the company's list. Include "custom" with
+            custom_service.
+        custom_service:
+          type: string
+          minLength: 1
+          description: Free text, used when services contains "custom".
+      required:
+      - company
+      - name
+      - phone
+    AgentDataIdsRequest:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: integer
+          description: Record ids.
+      required:
+      - ids
+    AgentDataRejectRequest:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: integer
+        reason:
+          type: string
+          minLength: 1
+      required:
+      - ids
+    AgentDataUploadRequest:
+      type: object
+      properties:
+        file:
+          type: string
+          format: binary
+        company:
+          type: integer
+      required:
+      - company
+      - file
+    Announcement:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        message:
+          type: string
+        priority:
+          $ref: '#/components/schemas/AnnouncementPriorityEnum'
+        target_roles: {}
+        assigned_employee_ids:
+          type: array
+          items:
+            type: integer
+            nullable: true
+        assigned_employee_details:
+          type: string
+          readOnly: true
+        document:
+          type: string
+          format: uri
+          nullable: true
+          description: Optional document attachment (PDF, DOC, DOCX, XLS, XLSX, PPT,
+            PPTX, TXT) or image (JPG, PNG, GIF, BMP, SVG, WEBP)
+        document_name:
+          type: string
+          nullable: true
+          description: Display name for the document/image (required for URL-based
+            documents)
+          maxLength: 255
+        document_url:
+          type: string
+          readOnly: true
+        is_active:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_by:
+          type: integer
+          readOnly: true
+        created_by_name:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        company:
+          type: integer
+          nullable: true
+          description: Legacy single company field (deprecated)
+        company_detail:
+          allOf:
+          - $ref: '#/components/schemas/CompanyNested'
+          readOnly: true
+        companies_detail:
+          type: array
+          items:
+            $ref: '#/components/schemas/CompanyNested'
+          readOnly: true
+      required:
+      - assigned_employee_details
+      - companies_detail
+      - company_detail
+      - created_at
+      - created_by
+      - created_by_name
+      - document_url
+      - id
+      - message
+      - title
+      - updated_at
+    AnnouncementPriorityEnum:
+      enum:
+      - low
+      - medium
+      - high
+      type: string
+      description: |-
+        * `low` - Low
+        * `medium` - Medium
+        * `high` - High
+    AnnouncementRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        message:
+          type: string
+          minLength: 1
+        priority:
+          $ref: '#/components/schemas/AnnouncementPriorityEnum'
+        target_roles: {}
+        assigned_employee_ids:
+          type: array
+          items:
+            type: integer
+            nullable: true
+        document:
+          type: string
+          format: binary
+          nullable: true
+          description: Optional document attachment (PDF, DOC, DOCX, XLS, XLSX, PPT,
+            PPTX, TXT) or image (JPG, PNG, GIF, BMP, SVG, WEBP)
+        document_name:
+          type: string
+          nullable: true
+          description: Display name for the document/image (required for URL-based
+            documents)
+          maxLength: 255
+        document_url_field:
+          type: string
+          format: uri
+          writeOnly: true
+        is_active:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        company:
+          type: integer
+          nullable: true
+          description: Legacy single company field (deprecated)
+        company_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+            nullable: true
+          writeOnly: true
+      required:
+      - message
+      - title
     BankInterestRate:
       type: object
       properties:
@@ -21693,7 +24934,7 @@ components:
         status:
           $ref: '#/components/schemas/CapitalTaskStatusEnum'
         priority:
-          $ref: '#/components/schemas/PriorityEnum'
+          $ref: '#/components/schemas/Priority14aEnum'
         due_date:
           type: string
           format: date-time
@@ -21745,7 +24986,7 @@ components:
         status:
           $ref: '#/components/schemas/CapitalTaskStatusEnum'
         priority:
-          $ref: '#/components/schemas/PriorityEnum'
+          $ref: '#/components/schemas/Priority14aEnum'
         due_date:
           type: string
           format: date-time
@@ -22762,6 +26003,19 @@ components:
         * `education` - Education Loan
         * `gold` - Gold Loan
         * `mortgage` - Mortgage Loan
+    LoginRequestRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          minLength: 1
+          description: Email or User ID
+        password:
+          type: string
+          minLength: 1
+      required:
+      - email
+      - password
     MarketingCategoryEnum:
       enum:
       - bre
@@ -22941,6 +26195,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ActivityLog'
+    PaginatedAnnouncementList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Announcement'
     PaginatedBankInterestRateList:
       type: object
       required:
@@ -23610,7 +26887,7 @@ components:
           maxLength: 100
         priority:
           allOf:
-          - $ref: '#/components/schemas/PriorityEnum'
+          - $ref: '#/components/schemas/Priority14aEnum'
           description: |-
             Priority level
 
@@ -23775,6 +27052,84 @@ components:
           format: date-time
           nullable: true
           description: Date and time when the customer was converted to this lead
+    PatchedAgentDataEntryUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        phone:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+          minLength: 1
+        location:
+          type: string
+          minLength: 1
+        notes:
+          type: string
+          minLength: 1
+        services:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        custom_service:
+          type: string
+          minLength: 1
+    PatchedAnnouncementRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        message:
+          type: string
+          minLength: 1
+        priority:
+          $ref: '#/components/schemas/AnnouncementPriorityEnum'
+        target_roles: {}
+        assigned_employee_ids:
+          type: array
+          items:
+            type: integer
+            nullable: true
+        document:
+          type: string
+          format: binary
+          nullable: true
+          description: Optional document attachment (PDF, DOC, DOCX, XLS, XLSX, PPT,
+            PPTX, TXT) or image (JPG, PNG, GIF, BMP, SVG, WEBP)
+        document_name:
+          type: string
+          nullable: true
+          description: Display name for the document/image (required for URL-based
+            documents)
+          maxLength: 255
+        document_url_field:
+          type: string
+          format: uri
+          writeOnly: true
+        is_active:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        company:
+          type: integer
+          nullable: true
+          description: Legacy single company field (deprecated)
+        company_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+            nullable: true
+          writeOnly: true
     PatchedBankInterestRateRequest:
       type: object
       properties:
@@ -24118,7 +27473,7 @@ components:
         status:
           $ref: '#/components/schemas/CapitalTaskStatusEnum'
         priority:
-          $ref: '#/components/schemas/PriorityEnum'
+          $ref: '#/components/schemas/Priority14aEnum'
         due_date:
           type: string
           format: date-time
@@ -24454,7 +27809,7 @@ components:
         status:
           $ref: '#/components/schemas/TaskStatusEnum'
         priority:
-          $ref: '#/components/schemas/PriorityEnum'
+          $ref: '#/components/schemas/Priority14aEnum'
         due_date:
           type: string
           format: date-time
@@ -24565,7 +27920,7 @@ components:
         task_type:
           $ref: '#/components/schemas/TaskTypeEnum'
         priority:
-          $ref: '#/components/schemas/PriorityEnum'
+          $ref: '#/components/schemas/Priority14aEnum'
         status:
           $ref: '#/components/schemas/TechTaskStatusEnum'
         project:
@@ -24594,7 +27949,7 @@ components:
           minimum: -9223372036854775808
           format: int64
           description: Order within status column
-    PriorityEnum:
+    Priority14aEnum:
       enum:
       - low
       - medium
@@ -24841,6 +28196,7 @@ components:
       - team_lead
       - employee
       - hr
+      - agent
       type: string
       description: |-
         * `admin` - Admin
@@ -24848,6 +28204,7 @@ components:
         * `team_lead` - Team Lead
         * `employee` - Employee
         * `hr` - HR
+        * `agent` - Agent
     ServiceTypeEnum:
       enum:
       - gst_registration
@@ -25007,7 +28364,7 @@ components:
         status:
           $ref: '#/components/schemas/TaskStatusEnum'
         priority:
-          $ref: '#/components/schemas/PriorityEnum'
+          $ref: '#/components/schemas/Priority14aEnum'
         due_date:
           type: string
           format: date-time
@@ -25134,7 +28491,7 @@ components:
         status:
           $ref: '#/components/schemas/TaskStatusEnum'
         priority:
-          $ref: '#/components/schemas/PriorityEnum'
+          $ref: '#/components/schemas/Priority14aEnum'
         due_date:
           type: string
           format: date-time
@@ -25535,7 +28892,7 @@ components:
         task_type:
           $ref: '#/components/schemas/TaskTypeEnum'
         priority:
-          $ref: '#/components/schemas/PriorityEnum'
+          $ref: '#/components/schemas/Priority14aEnum'
         status:
           $ref: '#/components/schemas/TechTaskStatusEnum'
         project:
@@ -25604,7 +28961,7 @@ components:
         task_type:
           $ref: '#/components/schemas/TaskTypeEnum'
         priority:
-          $ref: '#/components/schemas/PriorityEnum'
+          $ref: '#/components/schemas/Priority14aEnum'
         status:
           $ref: '#/components/schemas/TechTaskStatusEnum'
         project:
@@ -26250,3 +29607,6 @@ tags:
   description: HR reports & employee management
 - name: Notifications
   description: Push notifications
+- name: Agent Data
+  description: 'Agent role: data collected for the three companies, assigned to employees
+    as leads'

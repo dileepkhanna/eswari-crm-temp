@@ -13,6 +13,7 @@ from decimal import Decimal, InvalidOperation
 from .models import CapitalCustomer, CapitalLead, CapitalTask, CapitalLoan, CapitalService
 from .serializers import CapitalCustomerSerializer, CapitalLeadSerializer, CapitalTaskSerializer, CapitalLoanSerializer, CapitalServiceSerializer
 from accounts.permissions import CompanyAccessPermission
+from .schema import customers_schema, leads_schema, loans_schema, services_schema, tasks_schema
 
 
 CAPITAL_CODE = 'ESWARI_CAP'
@@ -76,6 +77,10 @@ def get_capital_queryset(qs, user):
 
     qs = qs.filter(company=company)
 
+    # No role means no logged-in user. Real requests never get here (IsAuthenticated); the API docs
+    # generator does, and needs the queryset only to read the model.
+    if getattr(user, 'role', None) is None and not getattr(user, 'is_superuser', False):
+        return qs.none()
     if user.is_superuser or user.role == 'admin':
         return qs
     if user.role in ['hr']:
@@ -195,6 +200,7 @@ SERVICE_CATEGORIES = {
 }
 
 
+@customers_schema
 class CapitalCustomerViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
     serializer_class = CapitalCustomerSerializer
     permission_classes = [IsAuthenticated]
@@ -310,6 +316,7 @@ class CapitalCustomerViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
         return Response({'imported': len(created)}, status=status.HTTP_201_CREATED)
 
 
+@leads_schema
 class CapitalLeadViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
     serializer_class = CapitalLeadSerializer
     permission_classes = [IsAuthenticated]
@@ -384,6 +391,7 @@ class CapitalLeadViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
         return Response({'imported': len(created)}, status=status.HTTP_201_CREATED)
 
 
+@tasks_schema
 class CapitalTaskViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
     serializer_class = CapitalTaskSerializer
     permission_classes = [IsAuthenticated]
@@ -461,6 +469,7 @@ class CapitalTaskViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
         return Response({'imported': len(created)}, status=status.HTTP_201_CREATED)
 
 
+@loans_schema
 class CapitalLoanViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
     serializer_class = CapitalLoanSerializer
     permission_classes = [IsAuthenticated]
@@ -569,6 +578,7 @@ class CapitalLoanViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
         return Response({'imported': len(created)}, status=status.HTTP_201_CREATED)
 
 
+@services_schema
 class CapitalServiceViewSet(CapitalFilterMixin, viewsets.ModelViewSet):
     serializer_class = CapitalServiceSerializer
     permission_classes = [IsAuthenticated]

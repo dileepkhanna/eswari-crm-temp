@@ -60,10 +60,11 @@ class AnnouncementSerializer(serializers.ModelSerializer):
         # Set queryset for company_ids based on user role
         if hasattr(self, 'context') and 'request' in self.context:
             user = self.context['request'].user
-            if user.role in ['admin', 'hr']:
+            # getattr: there is no logged-in user while the API docs are generated
+            if getattr(user, 'role', None) in ['admin', 'hr']:
                 # Admin and HR can select any company
                 self.fields['company_ids'].queryset = Company.objects.all()
-            elif user.company:
+            elif getattr(user, 'company', None):
                 # Non-admin/HR users can only select their own company
                 self.fields['company_ids'].queryset = Company.objects.filter(id=user.company.id)
             else:

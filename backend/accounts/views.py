@@ -6,6 +6,9 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate, get_user_model
 from django.db import models
 from .serializers import UserSerializer, UserRegistrationSerializer
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiExample, extend_schema, inline_serializer
+from rest_framework import serializers as drf_serializers
 
 User = get_user_model()
 
@@ -73,6 +76,24 @@ def check_admin_exists(request):
         'needs_setup': not admin_exists
     })
 
+@extend_schema(
+    tags=['Auth'], summary='Log in', auth=[],
+    description=('"email" accepts an email address or a User ID (e.g. ravi_employee_01, ravi_agent_01). '
+                 'Send the returned "access" token as "Authorization: Bearer <access>". It expires; get a new one '
+                 'from /api/auth/token/refresh/ with the "refresh" token.'),
+    request=inline_serializer('LoginRequest', {
+        'email': drf_serializers.CharField(help_text='Email or User ID'),
+        'password': drf_serializers.CharField(),
+    }),
+    responses={200: OpenApiTypes.OBJECT, 401: OpenApiTypes.OBJECT},
+    examples=[
+        OpenApiExample('Login', request_only=True, value={'email': 'ravi_agent_01', 'password': 'your-password'}),
+        OpenApiExample('Success', response_only=True, value={
+            'user': {'id': 40, 'username': 'ravi_agent_01', 'first_name': 'Ravi', 'last_name': 'Kumar', 'role': 'agent'},
+            'refresh': '<refresh token>', 'access': '<access token>',
+            'company': None, 'companies': []}),
+    ],
+)
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def login_view(request):

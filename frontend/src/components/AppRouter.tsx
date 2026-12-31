@@ -133,6 +133,9 @@ import SettingsPage from '@/pages/settings/SettingsPage';
 import EmployeeSettings from '@/pages/staff/EmployeeSettings';
 import NotFound from '@/pages/NotFound';
 import InviteRegister from '@/pages/InviteRegister';
+import PrivacyPolicy from '@/pages/PrivacyPolicy';
+import TermsAndConditions from '@/pages/TermsAndConditions';
+import ContactUs from '@/pages/ContactUs';
 
 const AppRouter = () => {
   const { adminExists, isLoading } = useAuth();
@@ -151,6 +154,9 @@ const AppRouter = () => {
     return (
       <Routes>
         <Route path="/setup" element={<AdminSetup />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+        <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
+        <Route path="/contact-us" element={<ContactUs />} />
         <Route path="*" element={<Navigate to="/setup" replace />} />
       </Routes>
     );
@@ -163,6 +169,9 @@ const AppRouter = () => {
       <Route path="/" element={<Navigate to="/login" replace />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<InviteRegister />} />
+      <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+      <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
+      <Route path="/contact-us" element={<ContactUs />} />
       
       {/* Redirect setup to login if admin already exists */}
       <Route path="/setup" element={<Navigate to="/login" replace />} />

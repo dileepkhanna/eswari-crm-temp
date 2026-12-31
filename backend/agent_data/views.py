@@ -35,6 +35,11 @@ from .catalog import (
 )
 from .models import AgentData
 from .progress import STAGE_ORDER, build_progress
+from .schema import (
+    agents_schema, assign_schema, bulk_delete_schema, bulk_upload_schema, companies_schema,
+    employees_schema, entries_create_schema, entries_list_schema, entry_delete_schema, entry_update_schema,
+    reject_schema, stats_schema, template_schema,
+)
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -236,6 +241,7 @@ def _int(value, default, minimum=1, maximum=None):
 
 # ───────────────────────────── companies ─────────────────────────────
 
+@companies_schema
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def target_companies(request):
@@ -251,6 +257,8 @@ def target_companies(request):
 
 # ───────────────────────────── list / create ─────────────────────────────
 
+@entries_list_schema
+@entries_create_schema
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated])
 def entries(request):
@@ -355,6 +363,8 @@ def entries(request):
 
 # ───────────────────────────── detail ─────────────────────────────
 
+@entry_update_schema
+@entry_delete_schema
 @api_view(['PATCH', 'DELETE'])
 @permission_classes([IsAuthenticated])
 def entry_detail(request, pk):
@@ -424,6 +434,7 @@ def entry_detail(request, pk):
 
 # ───────────────────────────── stats ─────────────────────────────
 
+@stats_schema
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def stats(request):
@@ -464,6 +475,7 @@ def stats(request):
 
 # ───────────────────────────── bulk upload ─────────────────────────────
 
+@bulk_upload_schema
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 @parser_classes([MultiPartParser, FormParser])
@@ -603,6 +615,7 @@ def bulk_upload(request):
     }, status=status.HTTP_201_CREATED)
 
 
+@template_schema
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def download_template(request):
@@ -639,6 +652,7 @@ def download_template(request):
 
 # ───────────────────────────── admin: employees / reject / delete ─────────────────────────────
 
+@employees_schema
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def assignable_employees(request):
@@ -657,6 +671,7 @@ def assignable_employees(request):
     return Response(result)
 
 
+@agents_schema
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def agents_list(request):
@@ -669,6 +684,7 @@ def agents_list(request):
     return Response(result)
 
 
+@reject_schema
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def reject(request):
@@ -684,6 +700,7 @@ def reject(request):
     return Response({'message': f'{updated} records rejected.', 'updated': updated})
 
 
+@bulk_delete_schema
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def bulk_delete(request):
@@ -755,6 +772,7 @@ def _create_lead(entry, assignee, admin_user):
     return 'eswari_lead', lead.id
 
 
+@assign_schema
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def assign(request):

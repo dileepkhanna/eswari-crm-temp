@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContextDjango";
 import { useAppSettings } from "@/contexts/AppSettingsContext";
 import { Button } from "@/components/ui/button";
@@ -320,6 +320,12 @@ export default function Login() {
               </p>
             </div>
           )}
+
+          <nav className="mt-8 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-muted-foreground" aria-label="Legal and contact">
+            <Link to="/privacy-policy" className="hover:text-foreground hover:underline">Privacy Policy</Link>
+            <Link to="/terms-and-conditions" className="hover:text-foreground hover:underline">Terms &amp; Conditions</Link>
+            <Link to="/contact-us" className="hover:text-foreground hover:underline">Contact Us</Link>
+          </nav>
         </div>
       </div>
     </div>
